@@ -1,9 +1,9 @@
 #!/bin/sh
 # Copyright (c) 2026 CallMeLewis
 # Refuses a push if a commit being pushed holds the car's password, a compiled program or a local-only folder, and, for
-# main and release/* branches, if the ARM build or a check that needs the copy of the car's system fails
-# (tools/verify_arm.py, on the pushed commit alone). CI runs everything else. A push that changes documentation only
-# (tools/code_changes.py) skips the ARM check, as CI skips its run.
+# main and release/* branches, if ruff finds a style error CI would refuse, or the ARM build or a check that needs the
+# copy of the car's system fails (tools/verify_arm.py), each on the pushed commit alone. CI runs everything else. A push
+# that changes documentation only (tools/code_changes.py) skips both, as CI skips its run.
 # git gives the pushed refs on the standard input: "local-ref local-sha remote-ref remote-sha", one line each.
 python=
 for candidate in python3 python py; do
@@ -44,8 +44,27 @@ printf '%s\n' "$refs" | while read -r _ local_sha remote_ref remote_sha; do
             fi
             ;;
     esac
+    # CI's style check refuses what ruff finds, so check the pushed commit with the version CI pins first.
+    if command -v uvx >/dev/null 2>&1; then
+        set -- uvx ruff@0.6.9
+    elif command -v ruff >/dev/null 2>&1; then
+        set -- ruff
+    else
+        echo "No ruff found (pip install ruff==0.6.9)." >&2
+        exit 1
+    fi
+    tree=$(mktemp -d) || exit 1
+    if ! git archive "$local_sha" | tar -x -C "$tree"; then
+        rm -rf "$tree"
+        exit 1
+    fi
+    (cd "$tree" && "$@" check . </dev/null) || {
+        rm -rf "$tree"
+        exit 1
+    }
+    rm -rf "$tree"
     "$python" tools/verify_arm.py --commit "$local_sha" </dev/null || exit 1
 done || {
-    echo "Push refused: the ARM build or its tests failed. See above." >&2
+    echo "Push refused: ruff, the ARM build or its tests failed. See above." >&2
     exit 1
 }
