@@ -50,7 +50,7 @@ flare-publish is Flare Drive's tools/flare_publish.py, in its repo beside this o
 publishing service token (~/.config/flare-publish/token.json). The per-plugin list it rebuilds is signed with Ed25519 by
 a key that never leaves this PC (~/.flare-drive/release-signing-key, or FLARE_DRIVE_SIGNING_KEY), which Flare Drive
 2.2.1 and earlier check (flare.releasePublicKeys). Back the key up. Flare Drive's docs/publishing.md describes the
-whole process, and design/dynamic-plugins.md the catalog.
+whole process, and docs/dynamic-plugins.md the catalog.
 """
 
 import argparse
