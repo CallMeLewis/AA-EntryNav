@@ -8,6 +8,10 @@
 // minutes), and the picture and the sound stuttered until U-APSD was withdrawn. EntryNav2 has the same head unit and
 // chip.
 //
+// 802.11n is turned off the same way (upstream #203, #264). During stalls on an X1 F48, a decrypted capture showed the
+// car acknowledging the phone's frames on air while losing about a quarter before TCP; without 802.11n, loss dropped
+// to 0.09 %. This caps the car's Wi-Fi at 54 Mbit/s, well above Android Auto's video bitrate.
+//
 // hostapd on the car is v2.1-devel. SET changes the setting in memory only: association responses follow it at once,
 // but the beacon and the probe responses, which the chip sends from a template, go on offering U-APSD until hostapd
 // rebuilds them. A phone asks for U-APSD from what they offer when it joins, and hostapd grants what it asked. RELOAD
@@ -39,18 +43,18 @@ enum class UapsdOffer {
 inline const char* describeUapsdOffer(UapsdOffer offer) {
     switch (offer) {
         case UapsdOffer::kWithdrawn:
-            return "U-APSD off, beacon rebuilt: the phone joins without it";
+            return "U-APSD and 802.11n off, beacon rebuilt: the phone joins without them";
         case UapsdOffer::kAlreadyDone:
-            return "U-APSD off, beacon already rebuilt for this hostapd start";
+            return "U-APSD and 802.11n off, beacon already rebuilt for this hostapd start";
         case UapsdOffer::kBeaconLeft:
-            return "U-APSD off for new associations; a station is associated or unreadable, beacon left, nobody "
-                   "disconnected";
+            return "U-APSD and 802.11n off for new associations; a station is associated or unreadable, beacon left, "
+                   "nobody disconnected";
         case UapsdOffer::kReloadRefused:
-            return "U-APSD off in hostapd, RELOAD refused: the beacon may still offer it";
+            return "U-APSD and 802.11n off in hostapd, RELOAD refused: the beacon may still offer them";
         case UapsdOffer::kSetRefused:
             break;
     }
-    return "hostapd refused the setting: U-APSD left on";
+    return "hostapd refused a setting: U-APSD or 802.11n left on";
 }
 
 namespace uapsd {
@@ -76,17 +80,21 @@ struct HostapdStart {
 };
 
 // call(command, reply) runs one hostapd_cli command on wlan0, such as {"all_sta"}, and gives its reply; false when it
-// could not run. At most three calls: the setting, the station list, RELOAD. beaconDone: the beacon was already rebuilt
-// for this hostapd start, so the setting alone is made.
+// could not run. At most four calls: the two settings, the station list, RELOAD. beaconDone: the beacon was already
+// rebuilt for this hostapd start, so the settings alone are made.
 template <typename Call>
 UapsdOffer withdrawUapsd(Call call, bool beaconDone) {
     std::string reply;
     std::vector<std::string> command;
-    command.push_back("set");
-    command.push_back("uapsd_advertisement_enabled");
-    command.push_back("0");
-    if (!call(command, reply) || !uapsd::ok(reply)) {
-        return UapsdOffer::kSetRefused;
+    static const char* const kSettings[] = {"uapsd_advertisement_enabled", "ieee80211n"};
+    for (size_t i = 0; i < sizeof(kSettings) / sizeof(kSettings[0]); ++i) {
+        command.clear();
+        command.push_back("set");
+        command.push_back(kSettings[i]);
+        command.push_back("0");
+        if (!call(command, reply) || !uapsd::ok(reply)) {
+            return UapsdOffer::kSetRefused;
+        }
     }
     if (beaconDone) {
         return UapsdOffer::kAlreadyDone;
