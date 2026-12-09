@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Actual EvoVideo lifecycle with fake hardware boundaries. No DRM, compositor or vehicle connection.
 #include <assert.h>
+#include <poll.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
 
+#include <atomic>
+
+#include "evo_log.hpp"
 #include "evo_video.hpp"
 
 static unsigned height = 0, opacityCommands = 0, decodeFailures = 0;
@@ -12,7 +16,7 @@ static unsigned srcWidth = 0, srcHeight = 0, streamWidth = 0, streamHeight = 0, 
 static uint32_t decoded = 0;                    // length of the last buffer handed to the decoder
 static bool visible = false, poolBusy = false;  // poolBusy: the decoder holds every buffer
 static float opacity = 1.f;
-static uint8_t bufferMemory[256];
+static uint8_t bufferMemory[8192];  // room for a codec config of kMaxCodecConfig and an IDR
 namespace evo {
 // One buffer, free unless poolBusy: the fake decoder never holds it otherwise.
 DmaBufPool::DmaBufPool() : drmFd_(-1), dev_(0) {}
@@ -56,11 +60,28 @@ bool EvoIlm::setSurfaceOpacity(uint32_t, float v) {
     return true;
 }
 }  // namespace evo
+// The decoder's event queue, a pipe as in the car's library: [0] read by the event thread, [1] written by the test.
+static int queue[2] = {-1, -1};
+static std::atomic<unsigned> receives(0);  // calls of xsv_receive_event
+static void closeQueueEnd(int end) {
+    if (queue[end] >= 0) {
+        close(queue[end]);
+        queue[end] = -1;
+    }
+}
 extern "C" {
 xsv_handle xsv_open(int, uint32_t, const char*) {
+    closeQueueEnd(0);
+    closeQueueEnd(1);
+    if (pipe(queue) != 0) {
+        return nullptr;
+    }
     return reinterpret_cast<void*>(1);
 }
-void xsv_close(xsv_handle) {}
+void xsv_close(xsv_handle) {
+    closeQueueEnd(0);
+    closeQueueEnd(1);
+}
 int xsv_configure_stream(xsv_handle, uint32_t w, uint32_t h, float) {
     streamWidth = w;
     streamHeight = h;
@@ -92,10 +113,31 @@ int xsv_decode_video_frame(xsv_handle, int fd, uint32_t len) {
     }
     return 0;
 }
-int xsv_receive_event(xsv_handle, int*, int) {
-    usleep(1000);
-    return 0;
+// As the car's library does it: an event read when the pipe has one, 0 at once when it has hung up, -1 when poll
+// fails.
+int xsv_receive_event(xsv_handle, int* event, int timeoutMs) {
+    ++receives;
+    struct pollfd p = {queue[0], POLLIN, 0};
+    int got = poll(&p, 1, timeoutMs);
+    if (got > 0) {
+        if (!(p.revents & POLLIN)) {
+            return 0;
+        }
+        got = static_cast<int>(read(queue[0], event, 20));
+    }
+    return got < 0 ? -1 : got != 0;
 }
+int xsv_get_event_queue_fd(xsv_handle) {
+    return queue[0];
+}
+}
+
+// One decoder event, written as the library does: 20 bytes, [0] type.
+static void decoderEvent(int type) {
+    int event[5] = {type, 0, 0, 0, 0};
+    const ssize_t wrote = write(queue[1], event, sizeof(event));
+    assert(wrote == static_cast<ssize_t>(sizeof(event)));
+    (void)wrote;
 }
 
 static const uint8_t kSpsPps[] = {0, 0, 0, 1, 0x67, 1, 2, 3, 0, 0, 0, 1, 0x68, 4};
@@ -135,6 +177,23 @@ int main() {
     assert(video.postVideoFrame(kIdr, sizeof(kIdr), 0) && configThenIdr());
     assert(video.postVideoFrame(kIdr, sizeof(kIdr), 0) && decoded == sizeof(kIdr));  // sent once
 
+    // A codec config bigger than any SPS/PPS is refused: in front of each IDR it left the picture no room in the
+    // buffer, and every IDR was lost while it stayed. Up to kMaxCodecConfig it is taken.
+    {
+        video.postCodecConfig(kSpsPps, sizeof(kSpsPps));
+        static uint8_t huge[sizeof(bufferMemory) - sizeof(kIdr) + 1];  // with the IDR: 1 B too many
+        memset(huge, 0x11, sizeof(huge));
+        video.postCodecConfig(huge, sizeof(huge));
+        assert(video.postVideoFrame(kIdr, sizeof(kIdr), 0) && configThenIdr());
+        static uint8_t largest[evo::EvoVideo::kMaxCodecConfig];
+        memset(largest, 0x22, sizeof(largest));
+        video.postCodecConfig(largest, sizeof(largest));
+        assert(video.postVideoFrame(kIdr, sizeof(kIdr), 0) && decoded == sizeof(largest) + sizeof(kIdr));
+        assert(bufferMemory[0] == 0x22 && !memcmp(bufferMemory + sizeof(largest), kIdr, sizeof(kIdr)));
+        video.postCodecConfig(kSpsPps, sizeof(kSpsPps));  // as before, for the checks below
+        assert(video.postVideoFrame(kIdr, sizeof(kIdr), 0) && configThenIdr());
+    }
+
     // A lost frame: a new IDR is asked for, at most every kKeyframeAskMs, until one reaches the decoder.
     assert(!video.takeKeyframeRequest(1000));
     decodeFailures = 1;
@@ -171,6 +230,25 @@ int main() {
     assert(video.postVideoFrame(kIdr, sizeof(kIdr), 0) && configThenIdr());  // the new decoder gets SPS/PPS again
     assert(!video.takeStall());                                              // and starts unstuck
     video.stop();
+
+    // The decoder's events reach EvoVideo. Once their queue has hung up, the event thread ends instead of asking it
+    // again and again, each call returning at once without an event (a core at 100 %).
+    assert(video.init(cfg) && video.start());
+    assert(video.postVideoFrame(kIdr, sizeof(kIdr), 0) && !video.firstFrameSeen());
+    decoderEvent(XSV_EVENT_FRAME);
+    uint32_t since = evo::monoMs();
+    while (!video.firstFrameSeen() && evo::monoMs() - since < 2000) {
+        usleep(1000);
+    }
+    assert(video.firstFrameSeen());
+    closeQueueEnd(1);  // the library's own end of the pipe goes
+    usleep(100000);
+    const unsigned before = receives;
+    usleep(300000);
+    assert(receives - before == 0);
+    since = evo::monoMs();
+    video.stop();
+    assert(evo::monoMs() - since < 100);  // the event thread had already ended
 
     // 1080p: decoded at 1920x1080, its top 1920x720 shrunk onto the 1280x480 panel.
     const evo::EvoVideoConfig hd(true);
@@ -239,5 +317,6 @@ int main() {
     puts(
         "PASS video presentation: visibility, opacity cache, camera hide, SPS/PPS after a refused IDR, a new IDR asked "
         "for after a lost frame, a stuck decoder reported once, reconnect, 720p shown 1:1 and 1080p shrunk onto the "
-        "panel, 720p stretched to a wider panel, frame pacing on the Wi-Fi");
+        "panel, 720p stretched to a wider panel, frame pacing on the Wi-Fi, a codec config over 4 KiB refused, decoder "
+        "events read from their queue and a queue that hung up ends the event thread");
 }

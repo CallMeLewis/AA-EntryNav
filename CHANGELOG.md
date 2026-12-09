@@ -15,6 +15,8 @@ Each version links to the commit or tag its archive was built from.
   no phone was accepted until a restart. Tested on PC.
 - The service no longer crashes when the car's vMOST service stops before it, as when the car switches off. Tested
   on PC.
+- The picture's event thread no longer keeps a processor core busy when the decoder's event queue closes, and a
+  video setup from the phone over 4 KiB is refused instead of costing every key frame. Tested on PC.
 
 ## [0.1.9-test.3] - 2026-11-25
 
