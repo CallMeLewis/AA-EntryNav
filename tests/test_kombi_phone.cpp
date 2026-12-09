@@ -202,6 +202,30 @@ void hostileMessages() {
     }
 }
 
+// A message is kept up to its first 32 KiB, which hold the fields read (each one's first occurrence): the next step
+// of a long route is still read, a status past 32 KiB of padding no longer is.
+void boundedInbox() {
+    Bytes longRoute = kombitest::state(Step(7, "FIRST ST"));
+    Bytes padding;
+    aa::pb::appendString(padding, 1, std::string(1000, 'X'));
+    for (int i = 0; i < 1000; ++i) {  // about a megabyte of later steps
+        aa::pb::appendMessage(longRoute, 1, padding);
+    }
+    const Maneuver m = next(kombitest::inbox(longRoute));
+    CHECK(m.type == 7 && m.road == "FIRST ST");
+    Bytes late;
+    aa::pb::appendString(late, 2, std::string(evo::kombi::kMaxNavBody, 'P'));
+    aa::pb::appendUint(late, 1, 1);
+    NavInbox in;
+    kombitest::put(in, evo::kombi::kNavStatus, late);
+    CHECK(!in.guiding());
+    Bytes early;
+    aa::pb::appendString(early, 2, std::string(evo::kombi::kMaxNavBody - 10, 'P'));
+    aa::pb::appendUint(early, 1, 1);
+    kombitest::put(in, evo::kombi::kNavStatus, early);
+    CHECK(in.guiding());
+}
+
 }  // namespace
 
 int main() {
@@ -211,6 +235,7 @@ int main() {
     lanesLeftToRight();
     olderMessages();
     hostileMessages();
-    puts("PASS kombi phone: status, step, distance, lanes, older messages, hostile input");
+    boundedInbox();
+    puts("PASS kombi phone: status, step, distance, lanes, older messages, hostile input, bounded inbox");
     return 0;
 }

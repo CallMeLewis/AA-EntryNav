@@ -77,11 +77,16 @@ struct Maneuver {
     bool sameDistance(const Maneuver& other) const;
 };
 
+// At most this much of a message's body is kept. Each field read is its first occurrence, near the start (the next
+// step, its distance, the status), and a phone's message takes a few hundred bytes. A session may hand over up to
+// 8 MiB per message, which the arrows' thread would copy and read again four times a second.
+const size_t kMaxNavBody = 32 * 1024;
+
 // The newest body of each message the arrows read. A plain value: the service copies it from the session thread.
 class NavInbox {
 public:
     NavInbox();
-    // Keeps the body when the arrows read this message; false for any other message.
+    // Keeps the body, its first kMaxNavBody bytes, when the arrows read this message; false for any other message.
     bool keep(uint16_t id, const uint8_t* body, size_t size);
     void clear();
     // Guidance is on only while the latest NavigationStatus says active: rerouting counts as off, and the caller's

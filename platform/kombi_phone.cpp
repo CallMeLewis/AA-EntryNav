@@ -274,6 +274,9 @@ bool NavInbox::keep(uint16_t id, const uint8_t* body, size_t size) {
         default:
             return false;
     }
+    if (size > kMaxNavBody) {
+        size = kMaxNavBody;  // a field cut short ends the reading there, before it
+    }
     if (id == kNavPosition || id == kNavTurnDistance) {
         ++distances_;
     } else if ((id == kNavState || id == kNavTurn) &&
