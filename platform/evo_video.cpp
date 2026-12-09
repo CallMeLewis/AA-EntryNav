@@ -61,6 +61,7 @@ EvoVideo::EvoVideo()
       lastReleaseMs_(0),
       stalled_(false),
       stallTaken_(false),
+      aborted_(false),
       needKeyframe_(false),
       keyframeAskMs_(0) {
     pthread_mutex_init(&mu_, nullptr);
@@ -143,7 +144,7 @@ bool EvoVideo::start() {
     framesAtStart_ = framesIn_;
     pthread_mutex_lock(&mu_);
     lastReleaseMs_ = monoMs();
-    stalled_ = stallTaken_ = needKeyframe_ = false;
+    stalled_ = stallTaken_ = aborted_ = needKeyframe_ = false;
     keyframeAskMs_ = 0;
     pthread_mutex_unlock(&mu_);
     if (pthread_create(&evThread_, nullptr, eventStub, this) == 0) {
@@ -271,6 +272,19 @@ bool EvoVideo::postVideoFrame(const uint8_t* data, size_t len, uint64_t pts) {
     }
 
     pthread_mutex_lock(&mu_);
+    if (aborted_) {
+        // The decoder gave its stream up: every frame sent to it fails and the picture stays black until a new
+        // decoder starts. Hidden (by the reversing camera), frames are dropped; once on screen, stalled_ is raised
+        // so takeStall() ends the session once and the phone reconnects to a fresh decoder.
+        ++framesDropped_;
+        ++stats_.dropped;
+        if (visible_) {
+            stalled_ = true;
+        }
+        logStatsIfDue(monoMs());
+        pthread_mutex_unlock(&mu_);
+        return false;
+    }
     const uint32_t arrivedMs = monoMs();
     stats_.frame(arrivedMs);
     // On the Wi-Fi, a frame right behind the previous one waits a little (FramePacer). This is the session's thread:
@@ -384,9 +398,10 @@ bool EvoVideo::postVideoFrame(const uint8_t* data, size_t len, uint64_t pts) {
 bool EvoVideo::takeStall() {
     pthread_mutex_lock(&mu_);
     const bool now = stalled_ && !stallTaken_;
+    const bool wasAborted = aborted_;
     stallTaken_ = stallTaken_ || stalled_;
     pthread_mutex_unlock(&mu_);
-    if (now) {
+    if (now && !wasAborted) {
         ELOG("Video", "the decoder gave no buffer back for %u ms (all %u in use): stuck", kVideoStallMs, pool_.count());
     }
     return now;
@@ -394,7 +409,8 @@ bool EvoVideo::takeStall() {
 
 bool EvoVideo::takeKeyframeRequest(uint32_t nowMs) {
     pthread_mutex_lock(&mu_);
-    const bool ask = needKeyframe_ && !stalled_ && (!keyframeAskMs_ || nowMs - keyframeAskMs_ >= kKeyframeAskMs);
+    const bool ask =
+        needKeyframe_ && !stalled_ && !aborted_ && (!keyframeAskMs_ || nowMs - keyframeAskMs_ >= kKeyframeAskMs);
     if (ask) {
         keyframeAskMs_ = nowMs ? nowMs : 1;
     }
@@ -504,6 +520,9 @@ void EvoVideo::eventLoop() {
                 ELOG("Video", "video watchdog");
                 break;
             case XSV_EVENT_ABORTED:
+                pthread_mutex_lock(&mu_);
+                aborted_ = true;
+                pthread_mutex_unlock(&mu_);
                 ELOG("Video", "stream aborted");
                 break;
             default:

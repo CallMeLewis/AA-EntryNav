@@ -143,9 +143,9 @@ public:
     // False when no buffer frees up in time (frame dropped) or the stream is not started.
     bool postVideoFrame(const uint8_t* data, size_t len, uint64_t pts);
 
-    // Once, when the decoder has held every buffer for kVideoStallMs: it gave none back (after an error, a watchdog or
-    // an abort, libxsvideo may send no completion), so the picture would stay frozen for the session. The caller ends
-    // the session; the next one starts a new decoder. Until then frames are dropped at once, not after a wait.
+    // Once, when the decoder has held every buffer for kVideoStallMs or aborted its stream while visible: the picture
+    // would stay frozen or black for the session. The caller ends the session; the next one starts a new decoder.
+    // Until then frames are dropped at once, not after a wait.
     bool takeStall();
     // A frame was dropped since the last IDR, that IDR itself included, so the picture smears until the phone sends
     // one: true at most every kKeyframeAskMs while that lasts. The caller hands it to the session, which asks the phone
@@ -176,6 +176,7 @@ private:
     uint64_t framesIn_, framesDropped_, idrSeen_, framesAtStart_;
     uint32_t lastReleaseMs_;  // a buffer last came back from the decoder (or the stream started); under mu_
     bool stalled_, stallTaken_;
+    bool aborted_;            // the decoder gave its stream up (XSV_EVENT_ABORTED): only a new one plays again
     bool needKeyframe_;       // a frame (an IDR too) was dropped since the last IDR handed to the decoder
     uint32_t keyframeAskMs_;  // the last request (0: none)
     VideoStats stats_;        // under mu_

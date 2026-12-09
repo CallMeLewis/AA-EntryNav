@@ -11,7 +11,7 @@
 #include "evo_log.hpp"
 #include "evo_video.hpp"
 
-static unsigned height = 0, opacityCommands = 0, decodeFailures = 0;
+static unsigned height = 0, opacityCommands = 0, decodeFailures = 0, decodeCalls = 0;
 static unsigned srcWidth = 0, srcHeight = 0, streamWidth = 0, streamHeight = 0, outWidth = 0, outHeight = 0;
 static uint32_t decoded = 0;                    // length of the last buffer handed to the decoder
 static bool visible = false, poolBusy = false;  // poolBusy: the decoder holds every buffer
@@ -106,6 +106,7 @@ int xsv_stop(xsv_handle) {
 }
 int xsv_decode_video_frame(xsv_handle, int fd, uint32_t len) {
     assert(fd == 7);
+    ++decodeCalls;
     decoded = len;
     if (decodeFailures) {
         --decodeFailures;
@@ -250,6 +251,38 @@ int main() {
     video.stop();
     assert(evo::monoMs() - since < 100);  // the event thread had already ended
 
+    // The decoder gave its stream up (XSV_EVENT_ABORTED), as when started while the reversing camera held libdce:
+    // nothing more goes to it; hidden, frames are dropped quietly; once on screen, takeStall() reports it once, and
+    // a new start() feeds a fresh decoder again.
+    {
+        assert(video.init(cfg) && video.start());
+        video.setVisible(false);
+        decoderEvent(XSV_EVENT_ABORTED);
+        const uint32_t abortSince = evo::monoMs();
+        bool ok = true;
+        while (ok && evo::monoMs() - abortSince < 2000) {
+            usleep(1000);
+            ok = video.postVideoFrame(kIdr, sizeof(kIdr), 0);
+        }
+        assert(!ok);
+        const unsigned callsBefore = decodeCalls;
+        for (int i = 0; i < 5; ++i) {
+            assert(!video.postVideoFrame(kSlice, sizeof(kSlice), 0) && !video.takeStall());
+        }
+        video.setVisible(true);
+        assert(!video.postVideoFrame(kSlice, sizeof(kSlice), 0) && video.takeStall());
+        for (int i = 0; i < 5; ++i) {
+            assert(!video.postVideoFrame(kSlice, sizeof(kSlice), 0) && !video.takeStall());
+        }
+        assert(!video.takeKeyframeRequest(200000));
+        assert(decodeCalls == callsBefore);
+        video.stop();
+        assert(video.init(cfg) && video.start());
+        video.setVisible(true);
+        assert(video.postVideoFrame(kIdr, sizeof(kIdr), 0) && !video.takeStall());
+        video.stop();
+    }
+
     // 1080p: decoded at 1920x1080, its top 1920x720 shrunk onto the 1280x480 panel.
     const evo::EvoVideoConfig hd(true);
     assert(hd.hd() && video.init(hd) && video.start() && video.isReady());
@@ -318,5 +351,6 @@ int main() {
         "PASS video presentation: visibility, opacity cache, camera hide, SPS/PPS after a refused IDR, a new IDR asked "
         "for after a lost frame, a stuck decoder reported once, reconnect, 720p shown 1:1 and 1080p shrunk onto the "
         "panel, 720p stretched to a wider panel, frame pacing on the Wi-Fi, a codec config over 4 KiB refused, decoder "
-        "events read from their queue and a queue that hung up ends the event thread");
+        "events read from their queue and a queue that hung up ends the event thread, an aborted stream ends the "
+        "session once visible");
 }
