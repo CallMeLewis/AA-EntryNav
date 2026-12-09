@@ -32,6 +32,7 @@
 #include "evo_gps.hpp"
 #include "evo_ilm.hpp"
 #include "evo_log.hpp"
+#include "evo_process.hpp"
 #include "evo_spp_snapshot.hpp"
 #include "evo_trial_state.hpp"
 #include "evo_wlan.hpp"
@@ -525,6 +526,9 @@ int main(int argc, char** argv) {
         return argc == 2 ? 0 : 2;
     }
     const bool service = !strcmp(argv[1], "--service"), restore = !strcmp(argv[1], "--recover");
+    if (service) {
+        evo::closeInheritedDescriptors();  // HmiMain3D's, before anything of ours is open (evo_process.hpp)
+    }
     g_wlanAuto = service;  // the BMW hotspot is switched on as Apple CarPlay does, only for the iDrive app's service
     if (!service && !restore) {
         return 2;

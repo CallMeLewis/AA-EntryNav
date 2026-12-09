@@ -76,8 +76,13 @@ void TcpServer::setConnectionCallback(ClientConnectedCallback callback, void* us
 
 // The hotspot address when it can be bound, so that nobody on another interface can open a session. It is often not
 // up yet at start: then every interface, and run() filters the phones.
+// Close-on-exec from the start, the listener and every phone it accepts: the service starts short programs from
+// several threads (hostapd_cli before each Wi-Fi exchange, LayerManagerControl, the sound route helper for up to 20 s;
+// platform/evo_process.hpp). One that inherited the listener keeps the port bound after we close it, so a new listener
+// fails to bind and the phone's connections queue on a socket nobody accepts from. Another project lost its phones
+// until a restart that way.
 int TcpServer::bindListener() {
-    const int fd = socket(AF_INET, SOCK_STREAM, 0);
+    const int fd = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (fd < 0) {
         perror("[TcpServer] socket creation failed");
         return -1;
@@ -214,7 +219,7 @@ void TcpServer::run() {
 
         sockaddr_in peer;
         socklen_t peerSize = sizeof(peer);
-        const int phone = accept(fd, reinterpret_cast<sockaddr*>(&peer), &peerSize);
+        const int phone = accept4(fd, reinterpret_cast<sockaddr*>(&peer), &peerSize, SOCK_CLOEXEC);
         if (phone < 0) {
             if (!running_) {
                 break;

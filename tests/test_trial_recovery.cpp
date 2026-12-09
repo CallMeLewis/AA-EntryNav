@@ -148,6 +148,7 @@ bool apAvailable = true;
 bool loadAccessPoint(aa::ApInfo&, std::string&) {
     return apAvailable;
 }
+void closeInheritedDescriptors() {}  // the test's own descriptors stay
 }  // namespace evo
 // The whole save / restore cycle on slot 0, on a car where slot 5 is unreadable (not there).
 static void recoveryCases(const std::vector<uint8_t>& original) {

@@ -16,5 +16,10 @@ struct CommandReport {
 // Uses posix_spawnp: safe to call while the AA/D-Bus worker threads are alive.
 bool runCommand(const std::string& executable, const std::vector<std::string>& args, std::string& output,
                 int timeoutMs = 2000, CommandReport* diagnostic = nullptr);
+// Closes every descriptor from 3 up. The supervisor calls it first thing: HmiMain3D starts it with only 0 to 2 set up
+// (hmiapp/service_link.cpp), and anything else it inherited (Wayland, D-Bus, DRM...) would pass on to the service and
+// every program the service starts. Never in the service: libxsvideo opens /dev/kmsg before main, and keeps writing
+// to that number.
+void closeInheritedDescriptors();
 }  // namespace evo
 #endif

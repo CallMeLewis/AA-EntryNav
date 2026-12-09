@@ -39,7 +39,7 @@ class FakeKombi {
 public:
     FakeKombi() : listen_(-1), port_(0), quit_(false), cookieMs_(0), refuseUntil_(0), connections_(0), active_(0) {
         pthread_mutex_init(&mu_, nullptr);
-        listen_ = socket(AF_INET, SOCK_STREAM, 0);
+        listen_ = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
         const int one = 1;
         setsockopt(listen_, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
         struct sockaddr_in a;
@@ -174,7 +174,7 @@ private:
             if (poll(&pf, 1, 20) <= 0) {
                 continue;
             }
-            const int fd = accept(f->listen_, nullptr, nullptr);
+            const int fd = accept4(f->listen_, nullptr, nullptr, SOCK_CLOEXEC);
             if (fd < 0) {
                 continue;
             }

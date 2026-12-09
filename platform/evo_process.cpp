@@ -2,9 +2,11 @@
 // Runs a command through posix_spawnp, capturing its output with a time limit (see evo_process.hpp).
 #include "evo_process.hpp"
 
+#include <dirent.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <spawn.h>
+#include <stdlib.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -15,6 +17,29 @@
 extern char** environ;
 
 namespace evo {
+void closeInheritedDescriptors() {
+    DIR* dir = opendir("/proc/self/fd");
+    if (!dir) {
+        for (int fd = 3; fd < 1024; ++fd) {
+            close(fd);
+        }
+        return;
+    }
+    const int own = dirfd(dir);
+    std::vector<int> found;
+    while (struct dirent* entry = readdir(dir)) {
+        char* end = nullptr;
+        const long fd = strtol(entry->d_name, &end, 10);
+        if (entry->d_name[0] >= '0' && entry->d_name[0] <= '9' && !*end && fd >= 3 && fd != own && fd < 65536) {
+            found.push_back(static_cast<int>(fd));
+        }
+    }
+    closedir(dir);  // the listing is read whole first: closing while reading it would skip entries
+    for (size_t i = 0; i < found.size(); ++i) {
+        close(found[i]);
+    }
+}
+
 bool runCommand(const std::string& executable, const std::vector<std::string>& args, std::string& output, int timeoutMs,
                 CommandReport* diagnostic) {
     output.clear();
@@ -60,12 +85,32 @@ bool runCommand(const std::string& executable, const std::vector<std::string>& a
         close(fds[1]);
         return false;
     }
+    posix_spawnattr_t attrs;
+    initError = posix_spawnattr_init(&attrs);
+    if (initError != 0) {
+        if (diagnostic) {
+            diagnostic->spawnError = initError;
+        }
+        posix_spawn_file_actions_destroy(&actions);
+        close(fds[0]);
+        close(fds[1]);
+        return false;
+    }
+    // SIGPIPE back to its default in the child: the service ignores it (core/crash_handler.cpp), and an ignored signal
+    // stays ignored across exec. Only SIGPIPE: the car's glibc 2.15 ends the child with exit 127 when the default set
+    // holds a signal it cannot reset (hmiapp/spawn_attr.hpp).
+    sigset_t pipeOnly;
+    sigemptyset(&pipeOnly);
+    sigaddset(&pipeOnly, SIGPIPE);
     bool configured = posix_spawn_file_actions_adddup2(&actions, fds[1], STDOUT_FILENO) == 0 &&
                       (!diagnostic || posix_spawn_file_actions_adddup2(&actions, fds[1], STDERR_FILENO) == 0) &&
                       posix_spawn_file_actions_addclose(&actions, fds[0]) == 0 &&
-                      posix_spawn_file_actions_addclose(&actions, fds[1]) == 0;
+                      posix_spawn_file_actions_addclose(&actions, fds[1]) == 0 &&
+                      posix_spawnattr_setsigdefault(&attrs, &pipeOnly) == 0 &&
+                      posix_spawnattr_setflags(&attrs, POSIX_SPAWN_SETSIGDEF) == 0;
     pid_t pid = -1;
-    int rc = configured ? posix_spawnp(&pid, executable.c_str(), &actions, nullptr, &argv[0], environ) : EINVAL;
+    int rc = configured ? posix_spawnp(&pid, executable.c_str(), &actions, &attrs, &argv[0], environ) : EINVAL;
+    posix_spawnattr_destroy(&attrs);
     posix_spawn_file_actions_destroy(&actions);
     close(fds[1]);
     if (rc != 0) {

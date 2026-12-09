@@ -3,6 +3,7 @@
 #include "vmost_client.hpp"
 
 #include <dlfcn.h>
+#include <fcntl.h>
 #include <sys/stat.h>
 
 #include <cstring>
@@ -155,6 +156,11 @@ int VmostClient::connect(VmostCallback cb, void* user, int flags) {
     const int rc = connect_(cb, user, flags);
     open_ = rc == 0;
     skipNoted_ = false;
+    // The library opens its connection without close-on-exec: kept from the programs the service starts.
+    int fd = -1;
+    if (open_ && fileDescriptorGet_(&fd) == 0 && fd >= 0) {
+        fcntl(fd, F_SETFD, fcntl(fd, F_GETFD) | FD_CLOEXEC);
+    }
     return rc;
 }
 

@@ -4,6 +4,7 @@
 // library drops by itself, never closed twice.
 
 // Uses tests/fake_vmostclient.c in place of the HU's libvmostclient.so.1 (no car, no network).
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -138,6 +139,18 @@ int main(int argc, char** argv) {
         const std::string l = readAll(log.c_str());
         CHECK(count(l, "disconnect\n") == 1 && has(l, "deregister a0.01\n"));
         evo::setVmostForTest(sock.c_str(), argv[1]);
+    }
+
+    // The library opens its connection without close-on-exec: VmostClient marks it, so that the programs the
+    // service starts hold no copy of it.
+    {
+        evo::VmostClient v;
+        int fd = -1;
+        CHECK(v.load() == evo::VmostClient::kLoaded && v.connect(noMessage, nullptr, 0) == 0);
+        CHECK(v.fileDescriptorGet(&fd) == 0 && fd >= 0 && (fcntl(fd, F_GETFD) & FD_CLOEXEC));
+        CHECK(v.disconnect() == 0);
+        v.unload();
+        unlink(log.c_str());
     }
 
     // vmostd leaves once it took the state read: the switch-on is not asked, nothing is deregistered, and the

@@ -11,6 +11,8 @@ Each version links to the commit or tag its archive was built from.
 
 - Wireless Android Auto now starts with a phone that reopens Bluetooth right after closing it. Before, the phone was
   not heard until its next connection. Tested on PC.
+- The phone is accepted again after the service reopens its Android Auto port while a helper program runs. Before,
+  no phone was accepted until a restart. Tested on PC.
 - The service no longer crashes when the car's vMOST service stops before it, as when the car switches off. Tested
   on PC.
 

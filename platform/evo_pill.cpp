@@ -259,7 +259,7 @@ bool EvoPill::start(uint32_t surfaceId, uint32_t layerId, int screenW, int scree
     if (started_ || !surfaceId || screenW < pill::kWidth || screenH < pill::kHeight + pill::kBottomMargin) {
         return false;
     }
-    if (pipe(wake_) != 0) {
+    if (pipe2(wake_, O_CLOEXEC) != 0) {  // kept from the programs the service starts
         return false;
     }
     fcntl(wake_[1], F_SETFL, fcntl(wake_[1], F_GETFL, 0) | O_NONBLOCK);

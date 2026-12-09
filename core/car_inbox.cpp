@@ -39,7 +39,7 @@ CarInbox::CarInbox()
       goodbye_(false) {
     pthread_mutex_init(&mutex_, nullptr);
     // Not optional, unlike touch: keys, the microphone and the video focus all reach the session through it.
-    if (pipe(wake_) == 0) {
+    if (pipe2(wake_, O_CLOEXEC) == 0) {  // kept from the programs the service starts
         setNonBlocking(wake_[1]);
         setNonBlocking(wake_[0]);
     } else {

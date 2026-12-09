@@ -180,7 +180,7 @@ HOST_TESTS = \
     host-release-version host-log-profile host-pb host-volume-pill host-volume-filter host-audio-mixer host-prompt-path \
     host-media-metadata host-utf16 host-hmi-affinity host-smoke-check \
     host-media-key-jump host-wheel-roller host-evo-audio host-aa-frame host-played-acks host-aa-messages host-tcp-server \
-    host-session-phone host-wireless-phone host-parsers host-alps-spp host-bluez-adapter host-kombi-phone host-kombi-display \
+    host-no-inherit host-session-phone host-wireless-phone host-parsers host-alps-spp host-bluez-adapter host-kombi-phone host-kombi-display \
     host-kombi-graph host-kombi-guide host-kombi-client host-kombi-nav host-bmw-guidance host-kombi-golden \
     host-evo-gps host-gps-wire-oracle host-evo-capture host-evo-ric
 .PHONY: $(HOST_TESTS) tests/fake-vmostclient.so tests/fake-vmostclient-nosym.so tests/fake-asound.so
@@ -326,6 +326,10 @@ host-aa-messages:
 host-tcp-server:
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_tcp_server.cpp core/tcp_server.cpp -o tests/test-tcp-server
 	./tests/test-tcp-server
+host-no-inherit:
+	$(HOST_CXX) $(HOST_FLAGS) tests/test_no_inherit.cpp core/tcp_server.cpp core/car_inbox.cpp platform/evo_process.cpp \
+	    $(KOMBI_SRC) -o tests/test-no-inherit
+	./tests/test-no-inherit
 host-session-phone:
 	$(HOST_CXX) $(HOST_FLAGS) $(HOST_SSL_FLAGS) -Icore/include tests/test_session_phone.cpp $(SESSION_SRC) -lssl -lcrypto \
 	    -o tests/test-session-phone
