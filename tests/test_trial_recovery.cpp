@@ -35,6 +35,7 @@ bool spareReadable = false;
 unsigned configuration = 0, uuidWrites = 0, configWrites = 0, disconnects = 0;
 unsigned transientReads = 0, readerOpens = 0, readerCloses = 0;
 bool failUuid = false, failConfig = false, videoGone = true, liveLink = false, failRead = false;
+bool refuseDisconnect = false;  // the disconnection request cannot be sent
 bool flipKnown = true;
 unsigned reconnects = 0;  // the phone connects to the slot again this many times, before the slot is seen free
 }  // namespace
@@ -117,6 +118,9 @@ int AlpsSppLink::registerUuidPayload(const std::vector<uint8_t>& payload, int) {
 }
 bool AlpsSppLink::requestSppDisconnect() {
     assert(started == testSlot);
+    if (refuseDisconnect) {
+        return false;
+    }
     ++disconnects;
     simulated.state = 1;
     simulated.transportState = 0;
@@ -348,7 +352,8 @@ static void slot5Cases(const std::vector<uint8_t>& bmw, const std::vector<uint8_
     spareReadable = false;
     assert(chdir(cwd) == 0 && rmdir(dir) == 0);
 }
-// Which slot a start takes: 5 while it is free, 0 where 5 is not available, none while 5 is in use.
+// Which slot a start takes: 5 while it is free or only held on its generic pair, 0 where 5 is not available, none
+// while 5 is in use.
 static void slotCases(const std::vector<uint8_t>& bmw, const std::vector<uint8_t>& generic) {
     const std::vector<uint8_t> aa = aaPayload();
     evo::SppSlotSnapshot s;
@@ -360,11 +365,18 @@ static void slotCases(const std::vector<uint8_t>& bmw, const std::vector<uint8_t
     s.transportState = 4;
     assert(evo::spareSlotOffer(true, s, aa) == evo::kSlotAbsent);  // started otherwise than slot 0 is
     s.transportState = 0;
-    s.connected = true;
-    assert(evo::spareSlotOffer(true, s, aa) == evo::kSlotBusy);
+    s.connected = true;  // a device on the generic pair: its link is dropped, then the slot taken
+    assert(evo::spareSlotOffer(true, s, aa) == evo::kSlotHeld);
     s.connected = false;
     s.state = 2;
+    assert(evo::spareSlotOffer(true, s, aa) == evo::kSlotHeld);
+    s.uuidPayload = s.transportUuidPayload = bmw;  // connected to someone else's pair: left alone
     assert(evo::spareSlotOffer(true, s, aa) == evo::kSlotBusy);
+    s.uuidPayload = generic;  // copies that disagree
+    assert(evo::spareSlotOffer(true, s, aa) == evo::kSlotBusy);
+    s.uuidPayload = s.transportUuidPayload = aa;  // our own link: the restore's business
+    assert(evo::spareSlotOffer(true, s, aa) == evo::kSlotBusy);
+    s.uuidPayload = s.transportUuidPayload = generic;
     s.state = 1;
     s.uuidPayload = s.transportUuidPayload = aa;  // ours already: never a second Android Auto record on slot 0
     assert(evo::spareSlotOffer(true, s, aa) == evo::kSlotBusy);
@@ -408,6 +420,32 @@ static void slotCases(const std::vector<uint8_t>& bmw, const std::vector<uint8_t
     spare.uuidPayload = spare.transportUuidPayload = bmw;
     assert(preflight(reader, checked) && checked.instance == 0);
     assert(uuidWrites + configWrites + disconnects == writes);  // a preflight only reads
+    // Slot 5 held by a device on its generic pair (e.g. phone within seconds of Stop): that link is dropped, and the
+    // slot taken once idle. Nothing else is written.
+    const unsigned savedSlot = testSlot;
+    const evo::SppSlotSnapshot savedSimulated = simulated, savedSpare = spare;
+    testSlot = 5;
+    simulated = evo::SppSlotSnapshot();
+    simulated.state = 2;
+    simulated.transportState = 1;
+    simulated.connected = true;
+    simulated.uuidPayload = simulated.transportUuidPayload = generic;
+    spare = savedSimulated;  // slot 0, idle with the BMW Apps pair
+    const evo::SppSlotSnapshot held = simulated;
+    const unsigned drops = disconnects;
+    assert(preflight(reader, checked) && checked.instance == 5 && checked.uuid == generic && simulated.idle());
+    assert(disconnects == drops + 1 && uuidWrites + configWrites + disconnects == writes + 1);
+    // The stack refuses the drop request: start refused, tried again later.
+    simulated = held;
+    refuseDisconnect = true;
+    assert(!preflight(reader, checked) && disconnects == drops + 1 && !simulated.idle());
+    refuseDisconnect = false;
+    // Connected to another pair: someone else's link, left alone.
+    simulated.uuidPayload = simulated.transportUuidPayload = bmw;
+    assert(!preflight(reader, checked) && disconnects == drops + 1);
+    testSlot = savedSlot;
+    simulated = savedSimulated;
+    spare = savedSpare;
     // The journal takes slot 5 and slot 0, nothing else. One written for slot 0 by an earlier version still loads.
     Baseline b;
     b.pid = 123;
