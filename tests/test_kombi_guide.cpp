@@ -218,6 +218,44 @@ void gapsAndRefusals() {
     }
 }
 
+// What the guide logs while run() goes (ELOG writes to stdout), caught in a file.
+std::string logOf(void (*run)()) {
+    char path[] = "/tmp/kombi-guide-log-XXXXXX";
+    const int file = mkstemp(path);
+    CHECK(file >= 0);
+    fflush(stdout);
+    const int saved = dup(1);
+    dup2(file, 1);
+    run();
+    fflush(stdout);
+    dup2(saved, 1);
+    close(saved);
+    std::string text;
+    char buf[4096];
+    ssize_t n;
+    lseek(file, 0, SEEK_SET);
+    while ((n = read(file, buf, sizeof(buf))) > 0) {
+        text.append(buf, static_cast<size_t>(n));
+    }
+    close(file);
+    unlink(path);
+    return text;
+}
+
+// The roads a driver passes say where they are, and users post the log: only a road's length is written there.
+void noRoadInLog() {
+    const std::string text = logOf([]() {
+        Rig r;
+        r.tick(0, Step(7, "Rue des Secrets"), 800, "0.5", 5);
+        CHECK(r.count() == 97);
+        Rig round;
+        round.tick(0, Step(33, "Secret Circle").cue("Take the exit onto Secret Lane"), 800, "0.5", 5);
+    });
+    CHECK(text.find("SHOW") != std::string::npos && text.find("road of 15 byte(s)") != std::string::npos &&
+          text.find("cue of 30 byte(s)") != std::string::npos);
+    CHECK(text.find("Secret") == std::string::npos);
+}
+
 // The service's cluster link, counting its cancels.
 class LinkOutput : public GuideOutput {
 public:
@@ -551,6 +589,7 @@ int main() {
     demoDriveInPlace();
     gapsAndRefusals();
     noKombiNoCancel();
+    noRoadInLog();
     distancesAndNames();
     graceAndYield();
     approach();
@@ -560,7 +599,7 @@ int main() {
     lanesInPlace();
     puts(
         "PASS kombi guide: in place and whole graphs, distances, lanes and positions, grace, approach, refusals, "
-        "no cancel without a KOMBI, "
+        "no cancel without a KOMBI, no road name in the log, "
         "DEPART at 0 m, a new step's own distance");
     return 0;
 }

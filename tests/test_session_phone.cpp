@@ -1454,10 +1454,12 @@ int main(int argc, char** argv) {
     alarm(300);
     SSL_library_init();
     SSL_load_error_strings();
-    // The session's own log would bury the verdict: it goes to /dev/null while the scenarios run.
+    // The session's own log would bury the verdict: it goes to a file while the scenarios run, read back only to
+    // check that the phone's navigation bytes are not in it.
     fflush(stdout);
     const int console = dup(1);
-    const int sink = open("/dev/null", O_WRONLY);
+    char logPath[] = "/tmp/aa-session-phone-log-XXXXXX";
+    const int sink = mkstemp(logPath);
     if (console < 0 || sink < 0 || dup2(sink, 1) < 0) {
         return 1;
     }
@@ -1479,7 +1481,21 @@ int main(int argc, char** argv) {
     takeEvents();
     fflush(stdout);
     dup2(console, 1);
+    std::string logged;
+    char chunk[4096];
+    ssize_t got;
+    lseek(sink, 0, SEEK_SET);
+    while ((got = read(sink, chunk, sizeof(chunk))) > 0) {
+        logged.append(chunk, static_cast<size_t>(got));
+    }
     close(sink);
+    unlink(logPath);
+    // The navigation channel carries street names: its message (80 06 0A 02 08 05, in "navigation and media status")
+    // is not dumped, while the other channels' first bytes still are.
+    if (logged.find("Data: ") == std::string::npos || logged.find("80 06 0A 02 08 05") != std::string::npos) {
+        printf("FAIL session: the phone's navigation bytes are in the session's log\n");
+        return 1;
+    }
     out = collapse(out);
     if (writing) {
         FILE* f = fopen(golden, "w");

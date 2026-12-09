@@ -534,7 +534,9 @@ int main(int argc, char** argv) {
     alarm(120);
     fflush(stdout);
     const int console = dup(1);
-    const int sink = open("/dev/null", O_WRONLY);
+    // What the head unit logs meanwhile is kept aside: neither the car's Wi-Fi name nor its address may be in it.
+    char logPath[] = "/tmp/aa-wireless-phone-log-XXXXXX";
+    const int sink = mkstemp(logPath);
     if (console < 0 || sink < 0 || dup2(sink, 1) < 0) {
         return 1;
     }
@@ -546,7 +548,20 @@ int main(int argc, char** argv) {
     const bool stalled = writing || stalledWrite();
     fflush(stdout);
     dup2(console, 1);
+    std::string logged;
+    char chunk[4096];
+    ssize_t got;
+    lseek(sink, 0, SEEK_SET);
+    while ((got = read(sink, chunk, sizeof(chunk))) > 0) {
+        logged.append(chunk, static_cast<size_t>(got));
+    }
     close(sink);
+    unlink(logPath);
+    if (logged.find("WifiInfoResponse") == std::string::npos || logged.find("EntryNav2 test") != std::string::npos ||
+        logged.find("02:00:00:00:00:01") != std::string::npos || logged.find("not-a-real-key") != std::string::npos) {
+        printf("FAIL wireless: the car's Wi-Fi name, address or key is in the head unit's log\n");
+        return 1;
+    }
     if (writing) {
         FILE* f = fopen(golden, "w");
         for (size_t i = 0; f && i < out.size(); ++i) {
@@ -579,7 +594,8 @@ int main(int argc, char** argv) {
     }
     printf(
         "PASS Bluetooth handshake with a fake phone: %u lines as the golden (start, info, statuses, phone-initiated "
-        "start, ping, framing, BMW app, resends, timeouts); a stalled write gives up\n",
+        "start, ping, framing, BMW app, resends, timeouts); a stalled write gives up; no Wi-Fi name or address in the "
+        "log\n",
         static_cast<unsigned>(out.size()));
     return 0;
 }
