@@ -92,13 +92,16 @@ struct AlpsSppLink::Impl {
     pthread_mutex_t mu, requestMu;
     pthread_cond_t cv;
     int pair[2];
-    bool link, borrowed, requireConnect, remoteClosed, txPending, txAllowed, uuidWaiting, cfgWaiting;
+    // link, borrowed, remoteClosed and rx belong to the socket pair the reader sees and the connection behind it.
+    // connectPending and pendingRx: a newer connection the stack reported while that pair was still held (by its reader
+    // until closeLink, or by its last bytes on their way to it), and what it sent meanwhile.
+    bool link, borrowed, requireConnect, remoteClosed, connectPending, txPending, txAllowed, uuidWaiting, cfgWaiting;
     bool uuidPoisoned, cfgPoisoned, cfgWrite;
     int uuidStatus, cfgStatus;
     uint8_t cfgInst;
     uint16_t cfgId;
     uint32_t txSince;
-    std::vector<uint8_t> rx, cfgData;
+    std::vector<uint8_t> rx, pendingRx, cfgData;
     size_t rxOffset;
     uint8_t phone[6];  // the device whose Android Auto link last opened, to tell it from the others in the log
     bool phoneKnown;
@@ -115,6 +118,7 @@ struct AlpsSppLink::Impl {
           borrowed(false),
           requireConnect(false),
           remoteClosed(false),
+          connectPending(false),
           txPending(false),
           txAllowed(true),
           uuidWaiting(false),
@@ -164,6 +168,25 @@ struct AlpsSppLink::Impl {
         rx.clear();
         rxOffset = 0;
         pthread_cond_broadcast(&cv);
+        openPending();
+    }
+    // mu held. Once the previous pair is closed, opens the link of the connection that came meanwhile, with what it
+    // sent.
+    void openPending() {
+        if (!connectPending || link || pair[1] >= 0) {
+            return;
+        }
+        connectPending = false;
+        requireConnect = false;  // the stack reported it connected
+        std::vector<uint8_t> early;
+        early.swap(pendingRx);
+        if (!openLink()) {
+            return;
+        }
+        ELOG("SPP", "link of the phone's new connection, %u byte(s) received while the previous one closed",
+             static_cast<unsigned>(early.size()));
+        rx.swap(early);
+        rxOffset = 0;
     }
     bool openLink() {
         if (link) {
@@ -325,7 +348,23 @@ struct AlpsSppLink::Impl {
             }
             if (connecting) {
                 requireConnect = false;
-                openLink();
+                // A phone can open its link again 0.1 s after closing it (a MINI F56 upstream). The previous pair may
+                // still be held, by its reader until closeLink() or by its last bytes on their way to it. Opening now
+                // fails, and the phone's data would be dropped until its next connection, so the connection waits for
+                // that pair to close.
+                if (link ? remoteClosed : pair[1] >= 0) {
+                    if (!connectPending) {  // a second report of the same connection keeps what it sent
+                        ELOG("SPP", "new connection while the previous link is still held: opens once it closes");
+                    }
+                    connectPending = true;
+                } else {
+                    openLink();
+                }
+            } else if (connectPending) {
+                // The new connection ended before the previous link closed: nothing of it is left.
+                connectPending = false;
+                pendingRx.clear();
+                requireConnect = true;
             } else {
                 // Preserve bytes already received before exposing EOF to the WPP reader.
                 remoteClosed = true;
@@ -372,6 +411,17 @@ struct AlpsSppLink::Impl {
             const uint8_t* data;
             int n;
             if (!byteArray(it, data, n) || n != len || !n) {
+                return;
+            }
+            if (connectPending) {  // the new connection's bytes, kept until its link opens
+                if (pendingRx.size() + n > maxRx) {
+                    ELOG("SPP", "receive buffer full before the new link opened: that connection is dropped");
+                    connectPending = false;
+                    pendingRx.clear();
+                    requireConnect = true;
+                    return;
+                }
+                pendingRx.insert(pendingRx.end(), data, data + n);
                 return;
             }
             if (remoteClosed || !openLink()) {
@@ -621,7 +671,8 @@ bool AlpsSppLink::start(uint8_t instance) {
         Lock lock(p_->mu);
         p_->inst = instance;
         p_->active = true;
-        p_->uuidPoisoned = p_->cfgPoisoned = p_->requireConnect = p_->remoteClosed = false;
+        p_->uuidPoisoned = p_->cfgPoisoned = p_->requireConnect = p_->remoteClosed = p_->connectPending = false;
+        p_->pendingRx.clear();
     }
     if (pthread_create(&p_->dispatchThread, nullptr, Impl::dispatch, p_) != 0) {
         stop();
@@ -733,6 +784,7 @@ void AlpsSppLink::closeLink() {
         p_->pair[1] = -1;
     }
     p_->borrowed = false;
+    p_->openPending();  // a connection that came while the reader held this link
 }
 void AlpsSppLink::interruptLink() {
     Lock lock(p_->mu);

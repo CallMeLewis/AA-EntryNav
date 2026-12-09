@@ -7,6 +7,11 @@ Each version links to the commit or tag its archive was built from.
 
 ## [Unreleased]
 
+### Fixed
+
+- Wireless Android Auto now starts with a phone that reopens Bluetooth right after closing it. Before, the phone was
+  not heard until its next connection. Tested on PC.
+
 ## [0.1.9-test.3] - 2026-11-25
 
 <!-- Flare Drive:
