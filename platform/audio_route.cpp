@@ -169,6 +169,7 @@ int audioRouteMain(const char* verb, const char* routeText, unsigned waitMs) {
     m.len = sizeof(payload);
     m.data = payload;
     const uint32_t begin = monoMs();
+    bool lost = false;  // vmostd hung up, or the library dropped the connection after a failed read or write
     if (x.vmost.send(&m) == 0) {
         while (x.answer < 0 && monoMs() - begin < waitMs) {
             struct pollfd p = {fd, POLLIN, 0};
@@ -176,13 +177,20 @@ int audioRouteMain(const char* verb, const char* routeText, unsigned waitMs) {
             if (r < 0 && errno != EINTR) {
                 break;
             }
+            if (r > 0 && (p.revents & (POLLERR | POLLHUP | POLLNVAL))) {
+                lost = true;
+                break;
+            }
             if (r > 0 && (p.revents & POLLIN) && x.vmost.processMessages() != 0) {
+                lost = true;
                 break;
             }
         }
     }
-    x.vmost.shadowDeregister(kConnectionMasterFblock, kConnectionMasterInst);
-    x.vmost.disconnect();
+    if (!lost && x.vmost.linked()) {  // a deregistration on a lost connection would make the library disconnect
+        x.vmost.shadowDeregister(kConnectionMasterFblock, kConnectionMasterInst);
+    }
+    x.vmost.disconnect();  // once, and not after the library's own (vmost_client.hpp)
     const char* what = build ? "connected to the speakers" : "given back";
     if (x.answer == 0xD) {
         printf("route 0x%lx %s by the car's audio manager after %u ms\n", route, what, monoMs() - begin);

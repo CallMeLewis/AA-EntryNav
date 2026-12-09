@@ -7,6 +7,8 @@
 
 #include <cstring>
 
+#include "evo_log.hpp"
+
 namespace evo {
 
 namespace {
@@ -70,13 +72,16 @@ void buildVmostGet(VmostMsgOut& m, uint8_t fblock, uint8_t inst, uint16_t fkt, c
 }
 
 VmostClient::VmostClient()
-    : connect(nullptr),
-      shadowRegister(nullptr),
-      shadowDeregister(nullptr),
-      fileDescriptorGet(nullptr),
-      processMessages(nullptr),
-      disconnect(nullptr),
-      send(nullptr),
+    : connect_(nullptr),
+      shadowRegister_(nullptr),
+      shadowDeregister_(nullptr),
+      fileDescriptorGet_(nullptr),
+      processMessages_(nullptr),
+      disconnect_(nullptr),
+      send_(nullptr),
+      libraryConnected_(nullptr),
+      open_(false),
+      skipNoted_(false),
       lib_(nullptr) {}
 
 VmostClient::Load VmostClient::load() {
@@ -90,17 +95,21 @@ VmostClient::Load VmostClient::load() {
         return kNoLibrary;
     }
     // In the order of kVmostFunctions; every one is looked up before the result is checked.
-    bool complete = resolve(lib_, kVmostFunctions[0], connect);
-    complete &= resolve(lib_, kVmostFunctions[1], shadowRegister);
-    complete &= resolve(lib_, kVmostFunctions[2], shadowDeregister);
-    complete &= resolve(lib_, kVmostFunctions[3], fileDescriptorGet);
-    complete &= resolve(lib_, kVmostFunctions[4], processMessages);
-    complete &= resolve(lib_, kVmostFunctions[5], disconnect);
-    complete &= resolve(lib_, kVmostFunctions[6], send);
+    bool complete = resolve(lib_, kVmostFunctions[0], connect_);
+    complete &= resolve(lib_, kVmostFunctions[1], shadowRegister_);
+    complete &= resolve(lib_, kVmostFunctions[2], shadowDeregister_);
+    complete &= resolve(lib_, kVmostFunctions[3], fileDescriptorGet_);
+    complete &= resolve(lib_, kVmostFunctions[4], processMessages_);
+    complete &= resolve(lib_, kVmostFunctions[5], disconnect_);
+    complete &= resolve(lib_, kVmostFunctions[6], send_);
     if (!complete) {
         unload();
         return kNoSymbols;
     }
+    // A data symbol, only read. Without it, linked() follows our own calls.
+    libraryConnected_ = static_cast<const volatile int*>(dlsym(lib_, kVmostConnectedSymbol));
+    open_ = false;
+    skipNoted_ = false;
     return kLoaded;
 }
 
@@ -109,6 +118,73 @@ void VmostClient::unload() {
         dlclose(lib_);
         lib_ = nullptr;
     }
+    connect_ = nullptr;
+    shadowRegister_ = nullptr;
+    shadowDeregister_ = nullptr;
+    fileDescriptorGet_ = nullptr;
+    processMessages_ = nullptr;
+    disconnect_ = nullptr;
+    send_ = nullptr;
+    libraryConnected_ = nullptr;
+    open_ = false;
+}
+
+bool VmostClient::linked() const {
+    return open_ && (!libraryConnected_ || *libraryConnected_ != 0);
+}
+
+bool VmostClient::usable(const char* what) {
+    if (linked()) {
+        return true;
+    }
+    if (!skipNoted_) {
+        skipNoted_ = true;
+        if (open_) {
+            ELOG("vMOST",
+                 "the library closed its connection after a failed read or write: %s not called, nor any later "
+                 "(de)registration or disconnection",
+                 what);
+        } else {
+            ELOG("vMOST", "no connection: %s not called", what);
+        }
+    }
+    return false;
+}
+
+int VmostClient::connect(VmostCallback cb, void* user, int flags) {
+    const int rc = connect_(cb, user, flags);
+    open_ = rc == 0;
+    skipNoted_ = false;
+    return rc;
+}
+
+int VmostClient::shadowRegister(uint8_t fblock, uint8_t inst) {
+    return usable("vmostFblockShadowRegister") ? shadowRegister_(fblock, inst) : static_cast<int>(kNotConnected);
+}
+
+int VmostClient::shadowDeregister(uint8_t fblock, uint8_t inst) {
+    return usable("vmostFblockShadowDeregister") ? shadowDeregister_(fblock, inst) : static_cast<int>(kNotConnected);
+}
+
+int VmostClient::fileDescriptorGet(int* fd) {
+    return fileDescriptorGet_(fd);
+}
+
+int VmostClient::processMessages() {
+    return processMessages_();
+}
+
+int VmostClient::send(void* msg) {
+    return send_(msg);
+}
+
+int VmostClient::disconnect() {
+    if (!open_) {
+        return 0;  // never connected, or already let go
+    }
+    const bool call = usable("vmostDisconnect");
+    open_ = false;
+    return call ? disconnect_() : 0;
 }
 
 }  // namespace evo

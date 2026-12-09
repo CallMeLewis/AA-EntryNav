@@ -8,7 +8,22 @@
 //   cb(msg, user); msg: +0 u16 address, +2 u8 FBlock, +3 u8 instance, +4 u16 function, +8 u32 OpType,
 //                       +12 u16 length, +16 data pointer (the library sets it to msg+0x18).
 // vmostConnect retries forever when the daemon's socket is missing: load() never opens the library without one.
-// Users: the controller and volume reader (evo_knob) and the hotspot request (evo_wlan).
+// Users: the controller and volume reader (evo_knob), the hotspot request (evo_wlan) and the sound route helper
+// (audio_route).
+//
+// When the connection breaks, the car's library (libvmostclient.so.1.6.0) does this:
+//   - a read or a write that fails runs its own vmostDisconnect: in vmostProcessMessages, in vmostMostMsgSend, and in
+//     the exchange a (de)registration waits on;
+//   - vmostDisconnect never checks whether it is still connected: each call closes the socket and frees the message
+//     queue again. A second one aborts in glibc (free(): invalid pointer), seen 12 times upstream when vmostd stopped
+//     before the service as the car switched off;
+//   - vmostFblockShadowRegister and vmostFblockShadowDeregister do not check either: once disconnected, they write on
+//     the closed socket, fail, and so disconnect a second time;
+//   - vmostMostMsgSend and vmostProcessMessages do check: 26 without a connection, nothing done;
+//   - it exports its state as a 4-byte data symbol, 'connected': 1 from vmostConnect, 0 once disconnected.
+// So VmostClient reads 'connected' when the library has it, and calls register, deregister and disconnect only while
+// the library still holds its connection, disconnect once. Its users see a connection the library dropped by itself
+// through linked(). A library without 'connected' works as before.
 #ifndef AA_ENTRYNAV_PLATFORM_VMOST_CLIENT_HPP
 #define AA_ENTRYNAV_PLATFORM_VMOST_CLIENT_HPP
 
@@ -58,27 +73,51 @@ const size_t kVmostFunctionCount = sizeof(kVmostFunctions) / sizeof(kVmostFuncti
 
 using VmostCallback = void (*)(void* msg, void* user);
 
+// The library's connection state, read when the library exports it (top of this file).
+const char kVmostConnectedSymbol[] = "connected";
+
 // libvmostclient with its functions resolved. The library keeps static state and GLib objects: only a short session
 // unloads it (evo_wlan); the controller reader keeps it until the process exits. Nothing is unloaded on destruction.
 class VmostClient {
 public:
     enum Load { kLoaded, kNoDaemon, kNoLibrary, kNoSymbols };
+    // What the library's send and read return without a connection. Register and deregister return it too once
+    // VmostClient no longer calls them.
+    enum { kNotConnected = 26 };
     VmostClient();
-    // vmostd's socket first, then the library, then every function of kVmostFunctions. On kNoLibrary, error() holds
-    // the loader's message. Anything but kLoaded leaves the library closed.
+    // vmostd's socket first, then the library, then every function of kVmostFunctions, then 'connected' if it is
+    // there. On kNoLibrary, error() holds the loader's message. Anything but kLoaded leaves the library closed.
     Load load();
     const std::string& error() const { return error_; }
     void unload();
+    bool loaded() const { return lib_ != nullptr; }
 
-    int (*connect)(VmostCallback, void*, int);
-    int (*shadowRegister)(uint8_t, uint8_t);
-    int (*shadowDeregister)(uint8_t, uint8_t);
-    int (*fileDescriptorGet)(int*);
-    int (*processMessages)();
-    int (*disconnect)();
-    int (*send)(void*);
+    // The library's functions, as they are except register, deregister and disconnect (top of this file).
+    int connect(VmostCallback cb, void* user, int flags);
+    int shadowRegister(uint8_t fblock, uint8_t inst);
+    int shadowDeregister(uint8_t fblock, uint8_t inst);
+    int fileDescriptorGet(int* fd);
+    int processMessages();
+    int send(void* msg);
+    // Once after a connect, and only while the library still holds its connection. Otherwise 0, without calling it.
+    int disconnect();
+    // From a successful connect until disconnect, or until the library dropped the connection by itself ('connected'
+    // back to 0 after a failed read or write). Without 'connected', only the first.
+    bool linked() const;
 
 private:
+    // linked(), or says once per connection why the library's function `what` is not called.
+    bool usable(const char* what);
+    int (*connect_)(VmostCallback, void*, int);
+    int (*shadowRegister_)(uint8_t, uint8_t);
+    int (*shadowDeregister_)(uint8_t, uint8_t);
+    int (*fileDescriptorGet_)(int*);
+    int (*processMessages_)();
+    int (*disconnect_)();
+    int (*send_)(void*);
+    const volatile int* libraryConnected_;  // the library's 'connected', or null
+    bool open_;                             // between a successful connect() and disconnect()
+    bool skipNoted_;                        // a skipped call is logged once per connection
     void* lib_;
     std::string error_;
 };

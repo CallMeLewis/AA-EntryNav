@@ -183,7 +183,7 @@ HOST_TESTS = \
     host-session-phone host-wireless-phone host-parsers host-alps-spp host-bluez-adapter host-kombi-phone host-kombi-display \
     host-kombi-graph host-kombi-guide host-kombi-client host-kombi-nav host-bmw-guidance host-kombi-golden \
     host-evo-gps host-gps-wire-oracle host-evo-capture host-evo-ric
-.PHONY: $(HOST_TESTS) tests/fake-vmostclient.so tests/fake-asound.so
+.PHONY: $(HOST_TESTS) tests/fake-vmostclient.so tests/fake-vmostclient-nosym.so tests/fake-asound.so
 test-host: $(HOST_TESTS)
 
 host-evo-elf:
@@ -222,9 +222,13 @@ host-evo-sdr:
 	./tests/test-evo-sdr
 tests/fake-vmostclient.so:
 	gcc -std=c99 -Wall -Wextra -Werror -shared -fPIC tests/fake_vmostclient.c -o tests/fake-vmostclient.so
-host-evo-wlan: tests/fake-vmostclient.so
+# The same library without its 'connected' symbol.
+tests/fake-vmostclient-nosym.so:
+	gcc -std=c99 -Wall -Wextra -Werror -shared -fPIC -DFAKE_VMOST_NO_CONNECTED tests/fake_vmostclient.c \
+	    -o tests/fake-vmostclient-nosym.so
+host-evo-wlan: tests/fake-vmostclient.so tests/fake-vmostclient-nosym.so
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_evo_wlan.cpp platform/evo_wlan.cpp platform/vmost_client.cpp -ldl -o tests/test-evo-wlan
-	./tests/test-evo-wlan $(CURDIR)/tests/fake-vmostclient.so
+	./tests/test-evo-wlan $(CURDIR)/tests/fake-vmostclient.so $(CURDIR)/tests/fake-vmostclient-nosym.so
 host-knob-fallback: tests/fake-vmostclient.so
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_knob_fallback.cpp platform/evo_knob.cpp platform/vmost_client.cpp \
 	    -ldl -o tests/test-knob-fallback
@@ -306,10 +310,10 @@ host-wheel-roller:
 	./tests/test-wheel-roller
 tests/fake-asound.so:
 	gcc -std=c99 -Wall -Wextra -Werror -shared -fPIC tests/fake_asound.c -o tests/fake-asound.so
-host-evo-audio: tests/fake-asound.so
+host-evo-audio: tests/fake-asound.so tests/fake-vmostclient.so
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_evo_audio.cpp platform/evo_audio.cpp platform/evo_alsa_out.cpp \
 	    platform/audio_route.cpp platform/vmost_client.cpp platform/evo_process.cpp -ldl -o tests/test-evo-audio
-	./tests/test-evo-audio $(CURDIR)/tests/fake-asound.so
+	./tests/test-evo-audio $(CURDIR)/tests/fake-asound.so $(CURDIR)/tests/fake-vmostclient.so
 host-aa-frame:
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_aa_frame.cpp core/aa_frame.cpp -o tests/test-aa-frame
 	./tests/test-aa-frame

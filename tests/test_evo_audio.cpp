@@ -1,10 +1,13 @@
 // Copyright (c) 2026 CallMeLewis
 // Sound over Wi-Fi (platform/evo_audio.cpp, platform/evo_alsa_out.cpp): the settings file, and the playback thread
-// against tests/fake_asound.c in place of the HU's libasound.so.2. No car, no sound card.
+// against tests/fake_asound.c in place of the HU's libasound.so.2. No car, no sound card. With tests/fake_vmostclient.c
+// as a second argument, also the sound route helper when vmostd leaves.
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 #include <unistd.h>
 
 #include <atomic>
@@ -17,6 +20,7 @@
 #include "../platform/evo_alsa_out.hpp"
 #include "../platform/evo_audio.hpp"
 #include "../platform/evo_log.hpp"
+#include "../platform/vmost_client.hpp"
 
 namespace {
 
@@ -745,9 +749,67 @@ void mediaRoute() {
 
 }  // namespace
 
+size_t countOf(const std::string& s, const char* part) {
+    size_t n = 0;
+    for (size_t at = s.find(part); at != std::string::npos; at = s.find(part, at + 1)) {
+        ++n;
+    }
+    return n;
+}
+
+// The sound route helper (audio_route.cpp) on the stand-in vMOST library, which aborts on a second disconnection as
+// glibc does on the car: the connection is let go once, and nothing is deregistered once vmostd has left.
+void routeHelperLinkLost(const char* lib) {
+    const std::string sock = pathOf("vmost_sockstream"), log = pathOf("vmost.log");
+    const int s = socket(AF_UNIX, SOCK_STREAM, 0);  // vmostd's socket, so that the helper loads the library
+    sockaddr_un a;
+    memset(&a, 0, sizeof(a));
+    a.sun_family = AF_UNIX;
+    strncpy(a.sun_path, sock.c_str(), sizeof(a.sun_path) - 1);
+    CHECK(s >= 0 && bind(s, reinterpret_cast<sockaddr*>(&a), sizeof(a)) == 0);
+    setenv("FAKE_VMOST_LOG", log.c_str(), 1);
+    evo::setVmostForTest(sock.c_str(), lib);
+    const struct {
+        const char* after;  // FAKE_VMOST_GONE_AFTER: unset, or how many messages vmostd takes
+        const char* how;    // FAKE_VMOST_GONE_HOW
+        const char* shows;  // what the stand-in library's log must show
+    } cases[] = {
+        {nullptr, nullptr, "deregister 03.00\ndisconnect\n"},  // no answer: given back as usual
+        {"0", "hangup", "register 03.00\nthe library disconnects itself (a registration failed)\ndisconnect\n"},
+        {"1", "hangup", "vmostd leaves (hangup)\ndisconnect\n"},
+        {"1", "broken", "the library disconnects itself (a read failed)\ndisconnect\n"},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        unlink(log.c_str());
+        if (cases[i].after) {
+            setenv("FAKE_VMOST_GONE_AFTER", cases[i].after, 1);
+            setenv("FAKE_VMOST_GONE_HOW", cases[i].how, 1);
+        } else {
+            unsetenv("FAKE_VMOST_GONE_AFTER");
+            unsetenv("FAKE_VMOST_GONE_HOW");
+        }
+        CHECK(evo::audioRouteMain("build", "315", 300) == 1);  // the stand-in never answers ConnectionMaster
+        const std::string l = readAll(log);
+        const size_t left = l.find("vmostd leaves");
+        const bool ok = l.find(cases[i].shows) != std::string::npos && countOf(l, "disconnect\n") == 1 &&
+                        (left == std::string::npos || countOf(l.substr(left), "deregister") == 0);
+        if (!ok) {
+            printf("FAIL sound route helper, vmostd gone after %s (%s):\n%s", cases[i].after ? cases[i].after : "-",
+                   cases[i].how ? cases[i].how : "-", l.c_str());
+            ++g_failures;
+        }
+    }
+    unsetenv("FAKE_VMOST_GONE_AFTER");
+    unsetenv("FAKE_VMOST_GONE_HOW");
+    evo::setVmostForTest(nullptr, nullptr);
+    close(s);
+    unlink(sock.c_str());
+    unlink(log.c_str());
+}
+
 int main(int argc, char** argv) {
-    if (argc != 2) {
-        fprintf(stderr, "usage: test-evo-audio <fake-libasound.so>\n");
+    if (argc != 2 && argc != 3) {
+        fprintf(stderr, "usage: test-evo-audio <fake-libasound.so> [fake-libvmostclient.so]\n");
         return 2;
     }
     char dir[] = "/tmp/entry-audio-test-XXXXXX";
@@ -769,6 +831,9 @@ int main(int argc, char** argv) {
     mediaRoute();
     troubles();
     forget();
+    if (argc == 3) {
+        routeHelperLinkLost(argv[2]);
+    }
     unlink(pathOf("settings").c_str());
     rmdir(dir);
     if (g_failures) {
@@ -780,6 +845,7 @@ int main(int argc, char** argv) {
         "unknown format silent, session end, media reported once played, sound in real time without a gap, music paced "
         "by its acks, PCM that does not open, underrun, no "
         "library, prompts on their own PCM and route (granted, refused, with the music, at the session's end), the "
-        "music's route asked again when refused, taken back or never played, and left to another source");
+        "music's route asked again when refused, taken back or never played, and left to another source; the route "
+        "helper lets the vMOST connection go once when vmostd leaves");
     return 0;
 }

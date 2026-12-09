@@ -498,6 +498,9 @@ void EvoKnob::run() {
         return;
     }
     connected_ = true;
+    // vmostd closed the connection, or the library dropped it after a failed read or write: nothing more to ask of
+    // it, only to let it go (vmost_client.hpp).
+    bool linkLost = false;
     for (size_t i = 0; i < sizeof(kInstances); ++i) {
         rc = vmost_.shadowRegister(kControllerFblock, kInstances[i]);
         ELOG("Knob", "shadow registration E5.%02x: %s (%d)", kInstances[i], rc == 0 ? "OK" : "refused", rc);
@@ -576,6 +579,11 @@ void EvoKnob::run() {
                  gr == 0 ? "sent" : "not sent", gr);
         }
         while (running_) {
+            if (!vmost_.linked()) {  // a send failed during the last turn, or at the start
+                ELOG("Knob", "the vMOST library closed the connection itself after a failed request");
+                linkLost = true;
+                break;
+            }
             struct pollfd p;
             p.fd = fd;
             p.events = POLLIN;
@@ -587,13 +595,15 @@ void EvoKnob::run() {
             }
             if (r > 0 && (p.revents & (POLLERR | POLLHUP | POLLNVAL))) {
                 ELOG("Knob", "vmostd closed the connection");
+                linkLost = true;
                 break;
             }
             if (r > 0 && (p.revents & POLLIN)) {
                 rc = vmost_.processMessages();
                 if (rc != 0) {
-                    ELOG("Knob", "vMOST reading interrupted (%d)", rc);
-                    connected_ = false;
+                    ELOG("Knob", "vMOST reading interrupted (%d): the library closed the connection", rc);
+                    linkLost = true;
+                    connected_ = false;  // already disconnected, even by a library without 'connected'
                     break;
                 }
             }
@@ -627,7 +637,7 @@ void EvoKnob::run() {
         }
     }
     releaseHeldKeys("controller reading stopped");
-    if (connected_) {
+    if (connected_ && !linkLost && vmost_.linked()) {
         if (levelRegistered_) {
             vmost_.shadowDeregister(kAudioMasterFblock, kAudioMasterInstance);
             levelRegistered_ = false;
@@ -640,7 +650,11 @@ void EvoKnob::run() {
             rc = vmost_.shadowDeregister(kControllerFblock, registered_[i]);
             ELOG("Knob", "deregistration E5.%02x: %s (%d)", registered_[i], rc == 0 ? "OK" : "failed", rc);
         }
-        vmost_.disconnect();
+    }
+    levelRegistered_ = false;
+    nVolRegistered_ = 0;
+    if (connected_) {
+        vmost_.disconnect();  // once, and not after the library's own (vmost_client.hpp)
         connected_ = false;
     }
 }

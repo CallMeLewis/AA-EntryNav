@@ -73,6 +73,37 @@ static std::string run(const char* controller, const char* log, unsigned ms) {
     return "\n" + readAll(log);  // every line then starts after a line break, the first one too
 }
 
+// The controller reader when vmostd leaves, on the stand-in library, which aborts on a second disconnection as glibc
+// does on the car. vmostd leaves after `after` messages, `how`; the reader is stopped once `until` is logged, and the
+// log must show `shows`, one disconnection, and no deregistration after vmostd left. Empty when it passes.
+static std::string linkLost(const char* log, const char* after, const char* how, const char* until, const char* shows) {
+    unlink(log);
+    unsetenv("FAKE_CCS");  // no controller answers: the older protocol's reads go out kSilenceMs after the start
+    setenv("FAKE_VMOST_GONE_AFTER", after, 1);
+    setenv("FAKE_VMOST_GONE_HOW", how, 1);
+    std::string result;
+    {
+        evo::EvoKnob knob;
+        if (!knob.start(evo::INPUT_FORWARD, onEvent, nullptr)) {
+            result = "start failed";
+        } else {
+            for (int i = 0; i < 500 && readAll(log).find(until) == std::string::npos; ++i) {
+                usleep(10000);
+            }
+            knob.stop();  // joins the reader's thread: whatever it did after `until` is done
+        }
+    }
+    unsetenv("FAKE_VMOST_GONE_AFTER");
+    unsetenv("FAKE_VMOST_GONE_HOW");
+    const std::string l = readAll(log);
+    const size_t left = l.find("vmostd leaves");
+    if (result.empty() && (left == std::string::npos || l.find(shows) == std::string::npos ||
+                           count(l, "disconnect\n") != 1 || count(l.substr(left), "deregister") != 0)) {
+        result = "wrong calls";
+    }
+    return result.empty() ? result : result + " (vmostd gone after " + after + ", " + how + "):\n" + l;
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) {
         fprintf(stderr, "usage: test-knob-fallback <fake-libvmostclient.so>\n");
@@ -166,6 +197,30 @@ int main(int argc, char** argv) {
     sent = run("i3", log.c_str(), wait);
     CHECK(count(sent, kOld[0]) == 1 && count(sent, kOld[1]) == 1 && g_turns == 1);
 
+    // vmostd leaves: the reader lets the connection go once, and deregisters nothing once vmostd has left. Ten reads
+    // go out at the start (E5.03 C46/C47/C4F, both volumes, the wheel's phone and voice buttons, its roller and push,
+    // the volume level).
+    const struct {
+        const char *after, *how, *until, *shows;
+    } lost[] = {
+        // Hung up: the library still holds its side, the reader lets it go.
+        {"10", "hangup", "disconnect\n", "vmostd leaves (hangup)\ndisconnect\n"},
+        // A broken read: the library disconnects itself ("vMOST reading interrupted"), the reader must not again.
+        {"10", "broken", "disconnects itself", "the library disconnects itself (a read failed)\ndisconnect\n"},
+        // A write that fails before the descriptor says anything: the older controller's read, after kSilenceMs.
+        {"10", "deaf", "disconnects itself",
+         "send addr=ffff e5.01.c10 op=1 len=0 :\nthe library disconnects itself (a write failed)\ndisconnect\n"},
+        // Gone among the reads at the start: the next one fails, and the volume level is not registered.
+        {"5", "hangup", "disconnects itself", "the library disconnects itself (a write failed)\ndisconnect\n"},
+    };
+    for (size_t i = 0; i < sizeof(lost) / sizeof(lost[0]); ++i) {
+        const std::string why = linkLost(log.c_str(), lost[i].after, lost[i].how, lost[i].until, lost[i].shows);
+        if (!why.empty()) {
+            fprintf(stderr, "FAIL controller reader, %s", why.c_str());
+            return 1;
+        }
+    }
+
     // The picture path's statistics: counts, the longest gap (also across two stretches), and when a line is due.
     evo::VideoStats v;
     CHECK(!v.due(60000));  // no frame: no line
@@ -186,7 +241,8 @@ int main(int argc, char** argv) {
     rmdir(dir);
     puts(
         "PASS controller: older CCS reads (E5.01 C10/C20) only without any CCS35up status after its reads, other E5 "
-        "messages (the i3's C30) left aside, once, reads only; older controller's detent reaches Android Auto; "
+        "messages (the i3's C30) left aside, once, reads only; older controller's detent reaches Android Auto; the "
+        "vMOST connection let go once when vmostd leaves; "
         "picture statistics");
     return 0;
 }
