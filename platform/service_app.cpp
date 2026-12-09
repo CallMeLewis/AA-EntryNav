@@ -537,12 +537,18 @@ void ServiceApp::applyDayNight(int v, const char* src) {
 void ServiceApp::videoFocus(bool projected, uint32_t reason, void* user) {
     ServiceApp* a = static_cast<ServiceApp*>(user);
     pthread_mutex_lock(&a->mu);
-    a->focus = projected;
-    // The phone decided for itself: a session still aside is no longer waiting for the iDrive app. Left set, the
-    // phone's exit icon would make it wait again, and the app would bring Android Auto straight back.
-    a->asking = false;
+    // While waiting aside for the iDrive app's "show", the phone's own projected request (sent as soon as video
+    // starts) keeps waiting instead of popping over iDrive. A native request (the phone's exit icon) still clears the
+    // wait so the app does not bring Android Auto straight back.
+    const bool focus = projected && !a->asking;
+    a->focus = focus;
+    if (!projected) {
+        a->asking = false;
+    }
+    const bool kept = projected && !focus;
     pthread_mutex_unlock(&a->mu);
-    ELOG("ServiceApp", "video focus=%s reason=%u", projected ? "AA" : "BMW", reason);
+    ELOG("ServiceApp", "video focus=%s reason=%u%s", projected ? "AA" : "BMW", reason,
+         kept ? " (kept aside for the iDrive app's \"show\")" : "");
 }
 
 // Phone opened/closed the car mic (Assistant). Session thread: non-blocking.
