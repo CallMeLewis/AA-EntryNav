@@ -16,6 +16,7 @@
 
 #include "../core/aa_protocol.hpp"
 #include "../core/played_acks.hpp"
+#include "../core/rate_converter.hpp"
 #include "../platform/audio_route.hpp"
 #include "../platform/evo_alsa_out.hpp"
 #include "../platform/evo_audio.hpp"
@@ -102,7 +103,7 @@ size_t countOf(const std::vector<int16_t>& samples, int16_t value) {
     return n;
 }
 
-const size_t kBuffer = 4800;  // the stand-in PCM's buffer, in frames: filled with silence before each first sound
+const size_t kBuffer = 4410;  // the stand-in PCM's buffer (100 ms at 44.1 kHz): filled with silence before each sound
 
 void send(evo::EvoAudio& audio, uint8_t channel, const std::vector<int16_t>& samples) {
     audio.data(channel, reinterpret_cast<const uint8_t*>(&samples[0]), samples.size() * 2);
@@ -186,23 +187,25 @@ void mediaAndSpeech() {
     CHECK(waitFor("drain"));
     std::string log = calls();
     CHECK(log.find("open entertainment stream=0 mode=0\n"
-                   "params format=2 access=3 channels=2 rate=48000 resample=1 latency=100000\n") == 0);
-    // The PCM's buffer filled with silence first, then every frame, with the gain applied.
+                   "params format=2 access=3 channels=2 rate=44100 resample=1 latency=100000\n") == 0);
+    // The PCM's buffer filled with silence first, then every frame converted to 44.1 kHz, with the gain applied.
     std::vector<int16_t> out = played();
-    CHECK(out.size() == (kBuffer + 14400) * 2);
-    CHECK(countOf(out, 0) == kBuffer * 2 && countOf(out, 1000) == 14400 * 2);
-    CHECK(!out.empty() && out[0] == 0 && out[kBuffer * 2] == 1000 && out[out.size() - 1] == 1000);
+    CHECK(out.size() == (kBuffer + 13230) * 2);
+    CHECK(countOf(out, 0) >= kBuffer * 2 && countOf(out, 1000) >= (13230 - aa::RateConverter::kTaps) * 2);
+    CHECK(!out.empty() && out[0] == 0 && out[(kBuffer + aa::RateConverter::kTaps) * 2] == 1000 &&
+          out[out.size() - 1] == 1000);
     CHECK(log.find("close") == std::string::npos);  // kept open for the next sound
 
-    // Speech at 16 kHz mono comes out at 48 kHz on both sides, on the PCM already open.
+    // Speech at 16 kHz mono comes out at 44.1 kHz on both sides, on the PCM already open.
     forget();
     audio.stream(aa::channel::kGuidanceAudio, true, 0);
     send(audio, aa::channel::kGuidanceAudio, std::vector<int16_t>(16000 / 10, 4000));  // 100 ms
     audio.stream(aa::channel::kGuidanceAudio, false, 0);
     CHECK(waitFor("drain"));
     out = played();
-    CHECK(out.size() == (kBuffer + 4800) * 2 && countOf(out, 2000) == 4800 * 2);
-    CHECK(!out.empty() && out[kBuffer * 2] == 2000 && out[kBuffer * 2 + 1] == 2000 && out[out.size() - 1] == 2000);
+    CHECK(out.size() == (kBuffer + 4410) * 2 && countOf(out, 2000) >= (4410 - aa::RateConverter::kTaps) * 2);
+    CHECK(!out.empty() && out[(kBuffer + aa::RateConverter::kTaps) * 2] == 2000 &&
+          out[(kBuffer + aa::RateConverter::kTaps) * 2 + 1] == 2000 && out[out.size() - 1] == 2000);
     CHECK(calls().find("open") == std::string::npos);
 
     // An unknown configuration is not played at the wrong speed; another channel's sound is nobody's.
@@ -255,7 +258,7 @@ void troubles() {
         CHECK(calls().find("write underrun\nrecover underrun\n") != std::string::npos);
         // Nothing lost; the buffer was filled again after the underrun.
         const std::vector<int16_t> out = played();
-        CHECK(countOf(out, 2000) == 9600 * 2 && out.size() == (2 * kBuffer + 9600) * 2);
+        CHECK(countOf(out, 2000) >= (8820 - aa::RateConverter::kTaps) * 2 && out.size() == (2 * kBuffer + 8820) * 2);
     }
     // Without the library: no sound over Wi-Fi, and the service keeps Bluetooth.
     evo::AlsaOut::setLibraryForTest("/nonexistent/libasound.so.2");
@@ -309,9 +312,9 @@ void realTime() {
         CHECK(emptied <= 1);
         // Every frame of music came out: alone (3000), or lowered under the prompt and summed with it.
         const std::vector<int16_t> out = played();
-        CHECK(out.size() >= (kBuffer + 72000) * 2);
+        CHECK(out.size() >= (kBuffer + 66150) * 2);
         // 1399: 3000 at 30 % in the mixer's fixed point (899), plus the prompt's 500.
-        CHECK(countOf(out, 3000) > 15000 * 2 && countOf(out, 1399) > 10000 * 2);
+        CHECK(countOf(out, 3000) > 13000 * 2 && countOf(out, 1399) > 9000 * 2);
     }
     unsetenv("FAKE_ASOUND_PACE");
 }
@@ -556,7 +559,7 @@ void prompts() {
         answerBuild(false);
         CHECK(waitFor("open entertainment"));
         CHECK(waitFor("drain"));
-        CHECK(countOf(played(), 2000) == 4800 * 2);  // in the mix: 48 kHz on both sides
+        CHECK(countOf(played(), 2000) >= (4410 - aa::RateConverter::kTaps) * 2);  // in the mix: 44.1 kHz stereo
         audio.stream(aa::channel::kGuidanceAudio, true, 0);
         CHECK(routeCalls(true) == 2);
         audio.stream(aa::channel::kGuidanceAudio, false, 0);

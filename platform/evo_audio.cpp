@@ -15,12 +15,14 @@
 #include "aa_protocol.hpp"
 #include "audio_route.hpp"
 #include "evo_log.hpp"
+#include "rate_converter.hpp"
 
 namespace evo {
 
 namespace {
 const char* const kTag = "Audio";
-const size_t kPeriodFrames = 480;         // 10 ms per write
+const unsigned kOutRate = 44100;          // the car's DSP native rate; converted here instead of ALSA linear plug
+const size_t kPeriodFrames = 480;         // 10 ms per write at 48 kHz (3 * 160 -> 3 * 147 = 441 frames at 44.1 kHz)
 const unsigned kLatencyUs = 100000;       // libasound's buffer
 const uint32_t kDrainAfterMs = 60;        // nothing to play this long: what was written plays to its end
 const uint32_t kCloseAfterMs = 5000;      // then the PCM is given back
@@ -847,6 +849,8 @@ AudioMixer::Stats EvoAudio::stats() {
 
 void EvoAudio::loop() {
     int16_t period[kPeriodFrames * kMixChannels];
+    aa::RateConverter converter(kMixRate, kOutRate, kMixChannels);
+    std::vector<uint8_t> converted;
     uint32_t wroteAt = 0;    // last write
     uint32_t refusedAt = 0;  // last open that failed
     bool refused = false;
@@ -904,12 +908,15 @@ void EvoAudio::loop() {
         if (!have) {
             if (toDrain && now - wroteAt >= kDrainAfterMs) {
                 out_.drain();
+                converter.reset();
                 toDrain = false;
                 primed = false;
             }
             if (out_.isOpen() && !toDrain && now - wroteAt >= kCloseAfterMs) {
                 out_.close();
-                ELOG(kTag, "PCM '%s' closed after %u ms of silence", settings_.pcm.c_str(), kCloseAfterMs);
+                converter.reset();
+                ELOG(kTag, "PCM '%s' closed after %u ms of silence (clipped=%llu)", settings_.pcm.c_str(),
+                     kCloseAfterMs, converter.clipped());
             }
             continue;
         }
@@ -921,7 +928,7 @@ void EvoAudio::loop() {
             if (refused && now - refusedAt < kRetryOpenAfterMs) {
                 continue;  // this period is lost: the queue must not fill up behind a PCM that does not open
             }
-            if (!out_.open(settings_.pcm.c_str(), kMixRate, kMixChannels, kLatencyUs)) {
+            if (!out_.open(settings_.pcm.c_str(), kOutRate, kMixChannels, kLatencyUs)) {
                 if (!refused) {
                     ELOG(kTag, "cannot open PCM '%s' (%s): no sound, tried again every %u ms", settings_.pcm.c_str(),
                          out_.lastError().c_str(), kRetryOpenAfterMs);
@@ -932,8 +939,9 @@ void EvoAudio::loop() {
             }
             refused = false;
             primed = false;
-            ELOG(kTag, "PCM '%s' open: 48 kHz stereo, buffer %u ms", settings_.pcm.c_str(),
-                 static_cast<unsigned>(out_.bufferFrames() * 1000 / kMixRate));
+            converter.reset();
+            ELOG(kTag, "PCM '%s' open: 48 kHz -> 44.1 kHz stereo, buffer %u ms", settings_.pcm.c_str(),
+                 static_cast<unsigned>(out_.bufferFrames() * 1000 / kOutRate));
         }
         bool written = true;
         if (!primed) {
@@ -941,10 +949,14 @@ void EvoAudio::loop() {
             written = prime(out_, kMixChannels);
             primed = true;
         }
-        if (!written || !out_.write(period, kPeriodFrames)) {
+        converted.clear();
+        converter.convert(reinterpret_cast<const uint8_t*>(period), sizeof(period), converted);
+        const size_t outFrames = converted.size() / (2 * kMixChannels);
+        if (!written || (outFrames && !out_.write(reinterpret_cast<const int16_t*>(&converted[0]), outFrames))) {
             ELOG(kTag, "PCM '%s' lost (%s): closed, opened again at the next sound", settings_.pcm.c_str(),
                  out_.lastError().c_str());
             out_.close();
+            converter.reset();
             refused = true;
             refusedAt = now;
             toDrain = false;

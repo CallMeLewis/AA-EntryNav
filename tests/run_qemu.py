@@ -48,6 +48,7 @@ CASES = [
     ("hmi-load", "tests/test-hmiapp-load-arm", [str(ROOT / "hmiapp/libAAEntryNav.so")], None),
     ("hold-machine", "tests/test-hold-machine-arm", [], None),
     ("control", "tests/test-evo-control-arm", [], None),
+    ("rate-converter", "tests/test-rate-converter-arm", [], None),
     ("spawn-glibc", "tests/test-spawn-attr-arm", ["--hu-glibc"], None),
     # The developer tools: the recorder's parser on 32 bits, and evo-check's loading with every symbol bound.
     ("capture-selftest", "evo-capture", ["--selftest"], None),

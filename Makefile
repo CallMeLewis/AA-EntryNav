@@ -73,7 +73,7 @@ VIDEO_LIBS = -l:libxsvideo.so.4 -l:libdrm_omap.so.1 -l:libdrm.so.2 -lpthread -lr
         tests/evo-check-host test-arm-all test-pb-arm-build test-sdr-arm-build test-kombi-arm-build \
         test-session-silence-arm-build test-presentation-arm-build test-wireless-lifecycle-arm-build \
         test-gps-arm-build test-trial-arm-build test-hmiapp-arm-build test-spawn-arm-build test-lm-cli-arm-build \
-        test-phone-arm-build
+        test-phone-arm-build test-rate-converter-arm-build
 all: daemon evo-trial hmiapp
 
 %.o: %.cpp
@@ -177,7 +177,8 @@ HOST_TESTS = \
     host-evo-control host-peek-timing host-aside-wait host-sdr-g20 host-evo-sdr host-evo-wlan host-knob-fallback \
     host-usb host-usb-link host-spawn-attr host-popup-peek host-hold-machine host-bt-audio-plan \
     host-car-identity host-pin-lock host-qr-code host-flare-link host-qr-png host-crash-guard host-setup \
-    host-release-version host-log-profile host-pb host-volume-pill host-volume-filter host-audio-mixer host-prompt-path \
+    host-release-version host-log-profile host-pb host-volume-pill host-volume-filter host-audio-mixer \
+    host-rate-converter host-prompt-path \
     host-media-metadata host-utf16 host-hmi-affinity host-smoke-check \
     host-media-key-jump host-wheel-roller host-evo-audio host-aa-frame host-played-acks host-aa-messages host-tcp-server \
     host-no-inherit host-session-phone host-wireless-phone host-parsers host-alps-spp host-bluez-adapter host-kombi-phone host-kombi-display \
@@ -299,6 +300,9 @@ host-utf16:
 host-audio-mixer:
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_audio_mixer.cpp -o tests/test-audio-mixer
 	./tests/test-audio-mixer
+host-rate-converter:
+	$(HOST_CXX) $(HOST_FLAGS) tests/test_rate_converter.cpp -o tests/test-rate-converter
+	./tests/test-rate-converter
 host-prompt-path:
 	$(HOST_CXX) $(HOST_FLAGS) tests/test_prompt_path.cpp -o tests/test-prompt-path
 	./tests/test-prompt-path
@@ -394,7 +398,10 @@ test-touch-live:
 test-arm-all: dev-tools test-pb-arm-build test-sdr-arm-build test-kombi-arm-build test-session-silence-arm-build \
               test-presentation-arm-build test-wireless-lifecycle-arm-build test-gps-arm-build test-trial-arm-build \
               test-hmiapp-arm-build test-spawn-arm-build test-lm-cli-arm-build test-phone-arm-build \
-              test-control-arm-build
+              test-control-arm-build test-rate-converter-arm-build
+
+test-rate-converter-arm-build:
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_rate_converter.cpp -o tests/test-rate-converter-arm $(LDSHLIB)
 
 test-pb-arm-build:
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) tests/test_pb.cpp -o tests/test-pb-arm $(LDSHLIB) -lrt
