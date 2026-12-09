@@ -13,6 +13,8 @@ Each version links to the commit or tag its archive was built from.
   not heard until its next connection. Tested on PC.
 - The phone is accepted again after the service reopens its Android Auto port while a helper program runs. Before,
   no phone was accepted until a restart. Tested on PC.
+- A Bluetooth link that stops taking data no longer blocks wireless Android Auto until a restart: the Wi-Fi setup
+  gives up after 2 seconds. Tested on PC.
 - The service no longer crashes when the car's vMOST service stops before it, as when the car switches off. Tested
   on PC.
 - The picture's event thread no longer keeps a processor core busy when the decoder's event queue closes, and a

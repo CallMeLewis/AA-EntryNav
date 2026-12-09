@@ -2,6 +2,7 @@
 // Wireless Android Auto setup over Bluetooth RFCOMM: messages, the handshake, and the BMW app's link told apart.
 #include "wireless_setup.hpp"
 
+#include <poll.h>
 #include <sys/select.h>
 #include <sys/time.h>
 #include <unistd.h>
@@ -33,6 +34,7 @@ const size_t kMaxPending = 16384;
 const size_t kReadChunk = 2048;
 const int kMaxPeekMs = 3000;
 const int kWaitMs = 1000;
+const int kWriteWaitMs = 2000;       // the longest a message may wait for a stalled Bluetooth link to take it
 const uint64_t kJoinWaitMs = 45000;  // after the access point went out
 const int kResends = 2;
 
@@ -156,20 +158,41 @@ WirelessSetup::WirelessSetup(int fd, const ApInfo& ap, uint16_t port, int peekMs
 bool WirelessSetup::write(const std::vector<uint8_t>& message) {
     printf("[Wireless] RAW TX t=%llu +%u\n", static_cast<unsigned long long>(monotonicMs()),
            static_cast<unsigned>(message.size()));
+    // One deadline for the whole message, however it is cut: a link that stops taking bytes would otherwise hold this
+    // thread for good, and wireless Android Auto could not start again until the service restarts.
+    const uint64_t deadline = monotonicMs() + kWriteWaitMs;
     size_t done = 0;
     while (done < message.size()) {
         const ssize_t n = ::write(fd_, &message[done], message.size() - done);
-        if (n < 0) {
-            if (errno == EINTR) {
-                continue;
-            }
-            if (errno == EAGAIN) {
-                usleep(10000);
-                continue;
+        if (n > 0) {
+            done += static_cast<size_t>(n);
+            continue;
+        }
+        if (n < 0 && errno == EINTR) {
+            continue;
+        }
+        if (n == 0 || (errno != EAGAIN && errno != EWOULDBLOCK)) {
+            return false;
+        }
+        const uint64_t now = monotonicMs();
+        if (now >= deadline) {
+            errno = ETIMEDOUT;
+            return false;
+        }
+        struct pollfd p;
+        p.fd = fd_;
+        p.events = POLLOUT;
+        p.revents = 0;
+        const int ready = poll(&p, 1, static_cast<int>(deadline - now));
+        if (ready < 0 && errno == EINTR) {
+            continue;
+        }
+        if (ready <= 0 || (p.revents & (POLLERR | POLLHUP | POLLNVAL))) {
+            if (ready == 0) {
+                errno = ETIMEDOUT;  // the caller logs it, not the EAGAIN left from the write
             }
             return false;
         }
-        done += static_cast<size_t>(n);
     }
     return true;
 }

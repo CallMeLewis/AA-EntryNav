@@ -16,6 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <initializer_list>
@@ -470,6 +471,33 @@ const Scenario kScenarios[] = {{"standard", standard},      {"closings", closing
                                {"phone first", phoneFirst}, {"framing", framing},        {"bmw app", bmwApp},
                                {"timeouts", timeouts},      {"recognition", recognition}};
 
+// A link that takes no more bytes: the head unit's write gives up after its deadline instead of waiting for good.
+// Outside the golden, which holds only what each side writes.
+bool stalledWrite() {
+    int fds[2];
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, fds) != 0) {
+        return false;
+    }
+    const int small = 4096;
+    setsockopt(fds[0], SOL_SOCKET, SO_SNDBUF, &small, sizeof(small));
+    setsockopt(fds[1], SOL_SOCKET, SO_RCVBUF, &small, sizeof(small));
+    fcntl(fds[0], F_SETFL, fcntl(fds[0], F_GETFL, 0) | O_NONBLOCK);
+    char filler[1024];
+    memset(filler, 'x', sizeof(filler));
+    while (send(fds[0], filler, sizeof(filler), MSG_DONTWAIT) > 0) {
+    }
+    const aa::ApInfo ap = carWifi();
+    aa::WirelessSetup setup(fds[0], ap, kPort, 0);
+    timespec t0, t1;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    const bool ok = setup.handshake(250);
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    const long ms = (t1.tv_sec - t0.tv_sec) * 1000 + (t1.tv_nsec - t0.tv_nsec) / 1000000;
+    close(fds[0]);
+    close(fds[1]);
+    return !ok && ms >= 1500 && ms < 4000;
+}
+
 void timedOut(int) {
     static const char msg[] = "FAIL test-wireless-phone: no progress\n";
     ssize_t w = write(2, msg, sizeof(msg) - 1);
@@ -515,6 +543,7 @@ int main(int argc, char** argv) {
         out.push_back(std::string("== ") + kScenarios[i].name);
         kScenarios[i].run(out);
     }
+    const bool stalled = writing || stalledWrite();
     fflush(stdout);
     dup2(console, 1);
     close(sink);
@@ -529,6 +558,10 @@ int main(int argc, char** argv) {
         }
         printf("WROTE %s (%u lines)\n", golden, static_cast<unsigned>(out.size()));
         return 0;
+    }
+    if (!stalled) {
+        printf("FAIL wireless: a write on a link that takes nothing more did not give up after its deadline\n");
+        return 1;
     }
     std::vector<std::string> want;
     if (!readLines(golden, want)) {
@@ -546,7 +579,7 @@ int main(int argc, char** argv) {
     }
     printf(
         "PASS Bluetooth handshake with a fake phone: %u lines as the golden (start, info, statuses, phone-initiated "
-        "start, ping, framing, BMW app, resends, timeouts)\n",
+        "start, ping, framing, BMW app, resends, timeouts); a stalled write gives up\n",
         static_cast<unsigned>(out.size()));
     return 0;
 }
