@@ -68,124 +68,6 @@ logging. The service, the supervisor and the iDrive app change.
   it, as when the car switches off. The video event thread stops cleanly when its queue closes instead of keeping a
   processor core busy, and the service refuses oversized video setups from the phone over 4 KiB.
 
-## [0.1.9-test.4] - 2026-12-09
-
-<!-- Flare Drive:
-Sound through Android Auto plays cleaner music, and the car's Wi-Fi turns off 802.11n to reduce wireless stutters.
-Reconnecting while reversing no longer leaves a black screen, swipes and pinches work on cars that send empty touch
-messages, and wireless Bluetooth starts and reconnects recover cleanly.
--->
-
-Sound through Android Auto converts music cleanly to 44.1 kHz, the car's Wi-Fi turns off 802.11n to cut stutters, and
-fixes land for black screens after reversing, touchscreen swipes, wireless Bluetooth reconnects, service stability and
-log privacy. The service, the supervisor and the iDrive app change.
-
-### Changed
-
-- **Cleaner music with Sound through Android Auto.** Music from the phone arrives at 48 kHz and plays on the car's
-  44.1 kHz hardware. Android Auto now converts it with a polyphase filter instead of leaving it to the car's linear
-  resampler, which dulled treble and added faint aliasing tones.
-- **The car's Wi-Fi stops offering 802.11n before wireless connections.** Alongside turning off Wi-Fi power saving,
-  Android Auto now turns off 802.11n on the car's hotspot to cut wireless frame loss and stutters. This caps the car's
-  Wi-Fi at 54 Mbit/s, well above Android Auto's video rate.
-- **Service logs survive head-unit restarts.** With logging turned on, the service log now lives in
-  `/var/local/data/AA` (still capped at 2 MB) instead of RAM, so it is kept across restarts for diagnostic reports.
-- **Service logs leave out private details.** The service log no longer prints street names, roundabout cues, raw
-  navigation bytes, or the car's Wi-Fi name and address.
-
-### Fixed
-
-- **No black screen after reconnecting while reversing.** When a phone reconnected while the reversing camera held the
-  video decoder, the decoder could abort and leave Android Auto on a black screen until a restart. Once Android Auto
-  returns to the screen, it now reconnects to a fresh decoder on its own.
-- **Touchscreen swipes and pinches work on cars that send empty touch messages.** On some cars, such as F45 head units
-  on software 202402191339, empty touchscreen messages sent right after a press lifted the finger and turned swipes
-  into taps. Android Auto now ignores those messages, matching iDrive.
-- **Android Auto stays behind iDrive until iDrive is ready.** When a phone connected and requested the screen early,
-  Android Auto could appear over the active iDrive screen and bounce back 2 seconds after pressing MENU. It now stays
-  aside until iDrive opens its blank page.
-- **Wireless Bluetooth starts and reconnects no longer stall.** Phones that reopen Bluetooth right after closing it are
-  no longer missed until their next connection. Starting Android Auto after Stop now reclaims Bluetooth slot 5 if the
-  phone grabbed it instead of waiting 2 minutes, and a stalled Bluetooth write gives up after 2 seconds instead of
-  blocking wireless setup until a restart.
-- **Phones can still connect after the service reopens its Android Auto port.** Helper programs started by the service
-  no longer inherit the Android Auto port, which previously blocked phones from connecting until a restart.
-- **No shutdown crash or runaway video thread.** The service no longer crashes when the car's bus service stops before
-  it, as when the car switches off. The video event thread also stops cleanly when its queue closes instead of keeping
-  a processor core busy, and oversized video setups from the phone over 4 KiB are refused.
-
-## [0.1.9-test.3] - 2026-11-25
-
-<!-- Flare Drive:
-With Sound through Android Auto on, connecting your phone no longer freezes iDrive or restarts the head unit. Touch
-reaches the right edge of 1440x540 screens, and 1920x720 screens get a steady picture over the cable.
--->
-
-Sound through Android Auto no longer freezes iDrive or restarts the head unit, touch reaches the right edge of 1440x540
-screens, and 1920x720 screens get a steady picture over the cable. The service and the iDrive app change.
-
-### Fixed
-
-- **Sound through Android Auto no longer freezes iDrive or restarts the head unit.** In 0.1.9-test.1 and 0.1.9-test.2,
-  iDrive froze and the head unit restarted a few seconds after Android Auto connected with Sound through Android Auto
-  on. When iDrive takes the sound back and Android Auto misses it, Android Auto now hears about it within 10 seconds.
-- **Touch reaches the right edge of a 1440x540 screen.** The rightmost 160 pixels of Android Auto's picture did not
-  respond to touch. You can now tap across the full width of the screen.
-- **A 1920x720 screen gets a steady picture over the cable.** The picture over the cable could break up or fail to
-  appear, because the largest frames did not fit in the memory set aside for them.
-
-## [0.1.9-test.2] - 2026-11-25
-
-<!-- Flare Drive:
-Picture and sound over Wi-Fi no longer stutter because of the car's Wi-Fi power saving, and phones on Wi-Fi now get a
-picture on 1440x540 screens. Android Auto also reconnects at once instead of holding a frozen picture when the stream
-breaks, and leaves iDrive on screen when it starts behind it.
--->
-
-Picture and sound over Wi-Fi no longer stutter, 1440x540 screens get a picture over Wi-Fi, a broken stream reconnects at
-once, and iDrive keeps the screen when Android Auto starts behind it. Only the service changes.
-
-### Fixed
-
-- **Android Auto reconnects at once when the phone's encrypted stream breaks.** One damaged piece of it is enough to
-  make everything after it unreadable, yet Android Auto held a frozen picture through 15 more frames before giving up,
-  and its last reply to the phone could go out garbled. It now ends the connection at the damaged piece and starts
-  again as after any lost connection.
-- **A phone on Wi-Fi gets a picture on a 1440x540 screen.** Since 0.1.9-test.1 such a screen asked a phone on Wi-Fi
-  for 1920x1080, and phones hang up on that over the car's Wi-Fi. A phone on Wi-Fi now gets 1280x720 stretched to the
-  screen. The cable keeps 1920x1080, and buttons come out the same size on both.
-- **The picture and sound over Wi-Fi no longer stutter because of the car's Wi-Fi power saving.** The car's Wi-Fi
-  offered phones U-APSD, a power saving mode in which its chip held the phone's data back for seconds. Before each
-  phone joins, Android Auto now has the car's Wi-Fi stop offering it. For that, the Wi-Fi rebuilds the beacon phones
-  find it by, once each time it starts and only while no phone or iPhone is on it, so nothing gets disconnected. A
-  phone already on the Wi-Fi keeps U-APSD until it next joins.
-- **iDrive keeps the screen when Android Auto starts behind it.** When iDrive had the screen as a phone connected, for
-  example with the reverse camera up, Android Auto only heard about it at the next button press or touch, seconds
-  later, and could take the screen in between. The phone now hears about it as soon as its picture is set up.
-
-## [0.1.9-test.1] - 2026-11-23
-
-<!-- Flare Drive:
-Android Auto now fits smaller screens too, including 800x480 and 800x400 alongside 1280x480. With Sound through Android
-Auto, turning the car off and on no longer leaves Android Auto silent. The sound comes back by itself without
-reconnecting your phone.
--->
-
-Android Auto now fits 800x480 and 800x400 screens alongside 1280x480, and Sound through Android Auto comes back after
-you turn the car off and on. The service, the supervisor and the iDrive app change.
-
-### Added
-
-- **Android Auto fits smaller screens too.** It now reads the car's screen size and asks the phone for a picture that
-  fits, covering 800x480 and 800x400 screens alongside 1280x480. Buttons keep their size on screen, touch follows the
-  picture, and the compatibility check stops on any screen size that Android Auto cannot fill.
-
-### Fixed
-
-- **Sound through Android Auto comes back after you turn the car off and on.** Android Auto could stay on screen with
-  no sound until you disconnected and reconnected your phone. The sound now comes back by itself, and a radio you pick
-  in iDrive keeps playing.
-
 ## [0.1.8] - 2026-11-23
 
 <!-- Flare Drive:
@@ -517,10 +399,6 @@ The first release of AA-EntryNav: Android Auto starts every time and keeps clear
 
 [Unreleased]: https://github.com/CallMeLewis/AA-EntryNav/compare/v0.1.9...HEAD
 [0.1.9]: https://github.com/CallMeLewis/AA-EntryNav/tree/v0.1.9
-[0.1.9-test.4]: https://github.com/CallMeLewis/AA-EntryNav/tree/v0.1.9-test.4
-[0.1.9-test.3]: https://github.com/CallMeLewis/AA-EntryNav/tree/v0.1.9-test.3
-[0.1.9-test.2]: https://github.com/CallMeLewis/AA-EntryNav/tree/v0.1.9-test.2
-[0.1.9-test.1]: https://github.com/CallMeLewis/AA-EntryNav/tree/v0.1.9-test.1
 [0.1.8]: https://github.com/CallMeLewis/AA-EntryNav/tree/v0.1.8
 [0.1.7]: https://github.com/CallMeLewis/AA-EntryNav/tree/v0.1.7
 [0.1.6]: https://github.com/CallMeLewis/AA-EntryNav/tree/v0.1.6
