@@ -7,6 +7,67 @@ Each version links to the commit or tag its archive was built from.
 
 ## [Unreleased]
 
+## [0.1.9] - 2026-12-11
+
+<!-- Flare Drive:
+Android Auto now fits more screen sizes, plays cleaner music with Sound through Android Auto, and brings sound back on
+its own after a car restart. The car's Wi-Fi turns off power saving and 802.11n to cut wireless stutters, and this
+release fixes broken streams, black screens after reversing, touchscreen swipes, and wireless Bluetooth reconnects.
+-->
+
+Android Auto now fits more screen sizes, plays cleaner music with Sound through Android Auto, brings sound back after
+you turn the car off and on, and turns off Wi-Fi power saving and 802.11n to cut wireless stutters. This release also
+fixes broken streams, black screens after reversing, touchscreen swipes, wireless Bluetooth reconnects, and service
+logging. The service, the supervisor and the iDrive app change.
+
+### Added
+
+- **Android Auto fits more screen sizes.** It now reads the car's screen size and asks the phone for a picture that
+  fits, covering 800x480, 800x400, 1440x540 and 1920x720 screens alongside 1280x480. On screens wider than 1280 pixels,
+  Wi-Fi uses 1280x720 stretched to fit while the cable keeps 1920x1080. Buttons keep their size on screen, touch reaches
+  every edge, and the compatibility check stops on any screen size that Android Auto cannot fill.
+
+### Changed
+
+- **Cleaner music with Sound through Android Auto.** Music from the phone arrives at 48 kHz and plays on the car's
+  44.1 kHz hardware. Android Auto now converts it with a polyphase filter instead of leaving it to the car's linear
+  resampler, which dulled treble and added faint aliasing tones.
+- **The car's Wi-Fi turns off power saving and 802.11n to stop wireless stutters.** Before a phone joins, Android Auto
+  turns off U-APSD (which held phone data back for seconds) and 802.11n (which dropped wireless frames) on the car's
+  hotspot. The hotspot rebuilds its beacon once after starting while no phone or iPhone is on it, so nothing gets
+  disconnected. This caps the hotspot at 54 Mbit/s, well above Android Auto's video rate. A phone already on the Wi-Fi
+  picks up the change the next time it joins.
+- **Service logs survive head-unit restarts and leave out private details.** With logging turned on, the service log now
+  lives in `/var/local/data/AA` (still capped at 2 MB) instead of RAM, so restarts keep it for diagnostic reports. It no
+  longer writes street names, roundabout cues, raw navigation bytes, or the car's Wi-Fi name and address.
+
+### Fixed
+
+- **Sound through Android Auto comes back after you turn the car off and on.** Android Auto could stay on screen with no
+  sound until you disconnected and reconnected your phone. The sound now comes back by itself, and a radio you pick in
+  iDrive keeps playing.
+- **Android Auto reconnects at once when the phone's encrypted stream breaks.** One damaged piece of the stream makes
+  everything after it unreadable, yet Android Auto held a frozen picture through 15 more frames before giving up, and
+  its last reply could go out garbled. It now ends the connection at the damaged piece and reconnects.
+- **No black screen after reconnecting while reversing.** When a phone reconnected while the reversing camera held the
+  video decoder, the decoder could abort and leave Android Auto on a black screen until a restart. Once Android Auto
+  returns to the screen, it now reconnects to a fresh decoder on its own.
+- **iDrive keeps the screen when Android Auto starts behind it.** When iDrive had the screen as a phone connected, such
+  as with the reversing camera up, Android Auto could take the screen early or bounce back 2 seconds after you pressed
+  MENU. It now stays aside until iDrive opens its blank page.
+- **Touchscreen swipes and pinches work on cars that send empty touch messages.** On some cars, such as F45 head units
+  on software 202402191339, empty touchscreen messages sent right after a press lifted the finger and turned swipes into
+  taps. Android Auto now ignores those messages, matching iDrive.
+- **Wireless Bluetooth starts and reconnects no longer stall.** Phones that reopen Bluetooth right after closing it are
+  no longer missed until their next connection. Starting Android Auto after Stop now reclaims Bluetooth slot 5 if the
+  phone grabbed it instead of waiting 2 minutes, and a stalled Bluetooth write gives up after 2 seconds instead of
+  blocking wireless setup until a restart.
+- **Phones can still connect after the service reopens its Android Auto port.** Helper programs started by the service
+  no longer inherit the Android Auto port, which previously blocked phones from connecting until a restart.
+- **No shutdown crash or runaway video thread.** The service no longer crashes when the car's bus service stops before
+  it, as when the car switches off. The video event thread stops cleanly when its queue closes instead of keeping a
+  processor core busy, and the service refuses oversized video setups from the phone over 4 KiB.
+
 ## [0.1.9-test.4] - 2026-12-09
 
 <!-- Flare Drive:
@@ -454,7 +515,8 @@ The first release of AA-EntryNav: Android Auto starts every time and keeps clear
 - **Changing the car's clock no longer upsets Android Auto's timing.** When GPS corrected the clock while driving, a
   wait could end early or drag on. Android Auto now times things from when the head unit started.
 
-[Unreleased]: https://github.com/CallMeLewis/AA-EntryNav/compare/v0.1.9-test.4...HEAD
+[Unreleased]: https://github.com/CallMeLewis/AA-EntryNav/compare/v0.1.9...HEAD
+[0.1.9]: https://github.com/CallMeLewis/AA-EntryNav/tree/v0.1.9
 [0.1.9-test.4]: https://github.com/CallMeLewis/AA-EntryNav/tree/v0.1.9-test.4
 [0.1.9-test.3]: https://github.com/CallMeLewis/AA-EntryNav/tree/v0.1.9-test.3
 [0.1.9-test.2]: https://github.com/CallMeLewis/AA-EntryNav/tree/v0.1.9-test.2
