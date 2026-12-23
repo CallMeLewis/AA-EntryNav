@@ -22,6 +22,7 @@ const uint32_t kAudioTypeField = 2;      // in a media sink
 const uint32_t kVideoConfigField = 4;    // in a media sink
 const uint32_t kResolutionField = 1;     // in a video config: 1 for 800x480, 2 for 1280x720, 3 for 1920x1080
 const uint32_t kDensityField = 5;        // in a video config, with kRealDensityField
+const uint32_t kPixelAspectField = 8;    // in a video config: pixel aspect ratio x 10000 (10000 is square)
 const uint32_t kRealDensityField = 9;
 const uint32_t kUiConfigField = 11;    // in a video config: the insets as its field 1, then theme and the like
 const uint32_t kInsetsField = 1;       // top, bottom, left, right
@@ -96,10 +97,13 @@ bool rewriteChannel(Bytes& sdr, uint8_t channel, Edit edit, bool& changed) {
     return ok;
 }
 
-// The video config of the main display: both densities set, and the UI config written last, its insets replaced.
+// The video config of the main display: both densities and the pixel aspect set, and the UI config written last, its
+// insets replaced.
 bool tuneVideoConfig(const pb::Field& config, Bytes& out, const Canvas& canvas, uint32_t sideInset) {
     Bytes ui;
     Bytes body;
+    const uint32_t aspect = pixelAspectE4(canvas);
+    bool aspectSet = false;
     const bool ok = pb::rewriteMessage(config.data, config.size, body, [&](const pb::Field& field, Bytes& to) -> bool {
         if (field.type == pb::kVarint && (field.number == kDensityField || field.number == kRealDensityField)) {
             pb::appendUint(to, field.number, canvas.density);
@@ -107,6 +111,11 @@ bool tuneVideoConfig(const pb::Field& config, Bytes& out, const Canvas& canvas, 
         }
         if (field.type == pb::kVarint && field.number == kResolutionField) {
             pb::appendUint(to, field.number, canvas.resolution);
+            return true;
+        }
+        if (field.type == pb::kVarint && field.number == kPixelAspectField) {
+            pb::appendUint(to, field.number, aspect);
+            aspectSet = true;
             return true;
         }
         if (pb::isMessage(field, kUiConfigField)) {
@@ -117,6 +126,9 @@ bool tuneVideoConfig(const pb::Field& config, Bytes& out, const Canvas& canvas, 
     });
     if (!ok) {
         return false;
+    }
+    if (aspect != 10000 && !aspectSet) {
+        pb::appendUint(body, kPixelAspectField, aspect);
     }
     Bytes insets;
     pb::appendUint(insets, 1, 0);
@@ -377,8 +389,9 @@ bool tuneMainDisplay(std::vector<uint8_t>& sdr, const Canvas& canvas, uint32_t s
         },
         changed);
     if (ok && changed) {
-        printf("[SDR] main VideoConfig: %ux%u dpi=%u insets=(0,%u,%u,%u)\n", canvas.width, canvas.height,
-               canvas.density, canvas.height - canvas.shownHeight, sideInset, sideInset);
+        printf("[SDR] main VideoConfig: %ux%u dpi=%u pixel_aspect=%u insets=(0,%u,%u,%u)\n", canvas.width,
+               canvas.height, canvas.density, pixelAspectE4(canvas), canvas.height - canvas.shownHeight, sideInset,
+               sideInset);
     }
     return ok && changed;
 }

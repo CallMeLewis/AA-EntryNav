@@ -14,6 +14,12 @@ Each version links to the commit or tag its archive was built from.
   (25 at 800, 60 at 1920), and moves touches to match. The car's series tells it the car is a MINI, so nothing needs
   setting. The picture itself is unchanged.
 
+### Fixed
+
+- **800x480 screens draw buttons and maps at their true shape.** The 6.5" 800x480 panel is wider than its pixel count,
+  so Android Auto squeezed round icons and maps a little. The phone is now told the panel's real shape, which covers
+  MINI screens of this size too. The picture is not stretched.
+
 ## [0.1.9] - 2026-12-11
 
 <!-- Flare Drive:

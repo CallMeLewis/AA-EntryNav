@@ -53,8 +53,8 @@ bool validVehicleId(const std::string& s);
 // The steps of buildCarServiceDiscovery, in its order; each prints what it changed.
 // The identity strings replaced, at the top level and in the head unit info (field 17); everything else untouched.
 std::vector<uint8_t> buildServiceDiscovery(const uint8_t* base, size_t baseLen, const SdrIdentity& id);
-// Main display (channel 6): the canvas's resolution and density, a bottom inset that keeps the phone's UI in the rows
-// the panel shows, and side insets (roundScreenSide) that keep it clear of the MINI's round surround.
+// Main display (channel 6): the canvas's resolution, density and pixel aspect, a bottom inset that keeps the phone's
+// UI in the rows the panel shows, and side insets (roundScreenSide) that keep it clear of the MINI's round surround.
 bool tuneMainDisplay(std::vector<uint8_t>& sdr, const Canvas& canvas, uint32_t sideInset = 0);
 // The touchscreen (channel 7) as large as the canvas.
 bool declareTouchscreen(std::vector<uint8_t>& sdr, const Canvas& canvas);

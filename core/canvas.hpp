@@ -18,7 +18,7 @@ const uint32_t kPanelWidth = 1280, kPanelHeight = 480;
 // button keeps its size on the screen.
 //   1280x480   1280x720, top 480 rows 1:1, density 140 (seen on the car: the rail icons no longer overlap)
 //              hd: 1920x1080, top 720 rows, density 210
-//   800x480    800x480 whole, density 140; no hd (1280x720 would need 768 rows)
+//   800x480    800x480 whole, density 140, pixel aspect 1.0875; no hd (1280x720 would need 768 rows)
 //   800x400    800x480, top 400 rows, density 140; hd: 1280x720, top 640 rows, density 224
 //   1440x540   1920x1080, top 720 rows, density 186; on Wi-Fi 1280x720, top 480 rows stretched, density 124
 struct Canvas {
@@ -34,6 +34,13 @@ struct Canvas {
 const uint32_t kMiniSurroundAt1280 = 40;
 inline uint32_t roundScreenSide(bool mini, uint32_t canvasWidth) {
     return mini ? (kMiniSurroundAt1280 * canvasWidth + 640) / 1280 : 0;
+}
+
+// The 6.5" 800x480 screen is wider than its pixels: its lit area measures 145x80 mm, so (145 / 80) / (800 / 480) is
+// 1.0875. Told that shape, the phone draws round icons and maps the right width instead of squeezing them. Square
+// pixels everywhere else, and on an 800x400 screen whose 800x480 picture shows its top 400 rows.
+inline uint32_t pixelAspectE4(const Canvas& c) {
+    return c.width == 800 && c.shownHeight == 480 ? 10875 : 10000;
 }
 
 const uint32_t kWidestCanvas = 1920;
