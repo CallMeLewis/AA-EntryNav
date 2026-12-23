@@ -16,6 +16,10 @@ Each version links to the commit or tag its archive was built from.
 
 ### Fixed
 
+- **No grey veil when turning the volume at the start.** On iDrive software of 2018, the car reports no music volume
+  until a media source plays. A volume key before that dimmed Android Auto for 2.5 s, but iDrive opened no volume bar
+  either, so the driver saw only a grey veil. The volume pill now waits for the car's first level, and the picture dims
+  only when the pill cannot show the car's levels.
 - **800x480 screens draw buttons and maps at their true shape.** The 6.5" 800x480 panel is wider than its pixel count,
   so Android Auto squeezed round icons and maps a little. The phone is now told the panel's real shape, which covers
   MINI screens of this size too. The picture is not stretched.

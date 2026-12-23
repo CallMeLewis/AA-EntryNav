@@ -347,7 +347,7 @@ int main(int argc, char** argv) {
             ELOG("Main", "touchscreen unavailable for this run");
         }
         ELOG("Main",
-             "volume: pill over AA from the first level received (before that: picture dimmed %u ms); driving mode "
+             "volume: pill over AA with each level received (picture dimmed %u ms only without the pill); driving mode "
              "display: picture aside %u ms; NAV/MEDIA/COM = AA apps, MENU/MAP/OPTION = iDrive",
              evo::kVolumePeekMs, evo::kDriveModeShowMs);
         if (video && !app.pill.start(evo::kPillSurfaceId, app.videoConfig.layerId, app.videoConfig.displayWidth,

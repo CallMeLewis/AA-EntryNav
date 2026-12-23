@@ -249,13 +249,16 @@ void ServiceApp::touchEvent(const aa::TouchEventOut& ev, void* user) {
         toCanvas(ev, a->panelWidth, a->panelHeight, a->shownWidth, a->shownHeight, a->hiddenSide));
 }
 
-// Volume key (knob or steering wheel). With the pill working, the level message that follows shows it.
+// Volume key (knob or steering wheel; vMOST thread). With the pill working, the level message that follows shows it;
+// without one nothing shows, as nothing shows under the picture either (peek_timing.hpp). The picture dims only when
+// the pill cannot show the car's levels: not ready, or those levels not copied to us.
 void ServiceApp::volumeEvent(unsigned steps, void* user) {
     ServiceApp* a = static_cast<ServiceApp*>(user);
+    const bool copied = !a->knob || a->knob->levelsCopied();  // the knob's own thread: no lock needed
     pthread_mutex_lock(&a->mu);
     const uint32_t now = monoMs();
     a->volume.volumeKey(now);
-    const bool start = a->peek.volumeKey(now, a->pill.ready());
+    const bool start = a->peek.volumeKey(now, a->pill.ready() && copied);
     const bool refused = a->peek.dimRefused();
     pthread_mutex_unlock(&a->mu);
     if (start) {

@@ -3,9 +3,12 @@
 
 // iDrive draws its popups (volume bar, driving mode, alerts) under Android Auto. During a peek the iDrive app is still
 // told "Android Auto on screen", so it does not send iDrive to its main menu.
-//  - volume: the pill over Android Auto once the car has reported a level; before that, or without the pill, the
-//    picture is dimmed (kVolumeDim for kVolumePeekMs) so iDrive's own bar shows through. When the compositor refuses
-//    the opacity, the picture steps aside instead.
+//  - volume: the pill over Android Auto shows the level the car reports after the key. Before the car's first level
+//    nothing shows: iDrive's own bar stays shut too, the car having no level yet (no media source playing at the start
+//    on 201811150004, D#28), and iDrive gets its levels from the very messages copied to us. Only when the pill cannot
+//    show the level (not ready, or the car's levels not copied to us) is the picture dimmed (kVolumeDim for
+//    kVolumePeekMs) so iDrive's own bar shows through. When the compositor refuses the opacity, the picture steps
+//    aside instead.
 //  - iDrive's driving mode display (iDrive app: its focus loss just after a driving mode change, so only when iDrive's
 //    setting to show driving mode changes is on): picture stepped aside kDriveModeShowMs from then.
 //  - iDrive popup (iDrive app, focus lost on our blank state): picture stepped aside kPopupShowMs at most, or until
@@ -35,10 +38,10 @@ public:
 
     PeekTiming();
 
-    // Volume key (knob or steering wheel). pillReady: the pill can show a level. Once the car has reported a level and
-    // the pill is ready, the level message that follows shows it and nothing happens here. True when a peek window
-    // starts (none was running).
-    bool volumeKey(uint32_t now, bool pillReady);
+    // Volume key (knob or steering wheel). pillShows: the pill will show the level the car reports after the key (it is
+    // ready, and the car's levels are copied to us); then nothing happens here, whether a level came yet or not. True
+    // when a peek window starts (none was running).
+    bool volumeKey(uint32_t now, bool pillShows);
     // A level reported by the car. True when the pill shows it now (the picture is visible and the pill ready): a dim
     // started by the key just before gives way to it.
     bool volumeLevel(bool pillReady);
