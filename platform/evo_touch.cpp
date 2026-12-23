@@ -97,13 +97,22 @@ int TouchTracker::lastContacts(aa::TouchContact* out, int max) const {
 }
 
 aa::TouchEventOut toCanvas(const aa::TouchEventOut& panel, uint32_t panelWidth, uint32_t panelHeight,
-                           uint32_t shownWidth, uint32_t shownHeight) {
+                           uint32_t shownWidth, uint32_t shownHeight, uint32_t sideInset) {
     aa::TouchEventOut out = panel;
     if (!panelWidth || !panelHeight) {
         return out;
     }
+    const int phoneWidth = static_cast<int>(shownWidth) - 2 * static_cast<int>(sideInset);
     for (int i = 0; i < panel.n && i < aa::kTouchMaxContacts; ++i) {
-        out.p[i].x = panel.p[i].x * static_cast<int>(shownWidth) / static_cast<int>(panelWidth);
+        int x =
+            panel.p[i].x * static_cast<int>(shownWidth) / static_cast<int>(panelWidth) - static_cast<int>(sideInset);
+        if (x < 0) {
+            x = 0;
+        }
+        if (phoneWidth > 0 && x >= phoneWidth) {
+            x = phoneWidth - 1;
+        }
+        out.p[i].x = x;
         out.p[i].y = panel.p[i].y * static_cast<int>(shownHeight) / static_cast<int>(panelHeight);
     }
     return out;

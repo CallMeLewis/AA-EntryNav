@@ -785,6 +785,35 @@ int main() {
         const aa::TouchEventOut edge = evo::toCanvas(ev[0], 1440, 540, 1920, 720);
         CHECK(edge.p[0].x == 1918 && edge.p[0].y == 718);
     }
+    {  // A MINI's round surround: the phone's display is the canvas less 40 columns each side at 1280 (25 at 800).
+       // A touch on a hidden column reaches the nearest edge of the phone's display; the middle maps across it.
+        aa::TouchEventOut panel;
+        memset(&panel, 0, sizeof(panel));
+        panel.n = 4;
+        panel.p[0].x = 0;
+        panel.p[0].y = 240;
+        panel.p[1].x = 40;
+        panel.p[1].y = 100;
+        panel.p[2].x = 639;
+        panel.p[2].y = 479;
+        panel.p[3].x = 1279;
+        panel.p[3].y = 0;
+        const aa::TouchEventOut mini = evo::toCanvas(panel, 1280, 480, 1280, 480, 40);
+        CHECK(mini.n == 4 && mini.p[0].x == 0 && mini.p[1].x == 0 && mini.p[2].x == 599 && mini.p[3].x == 1199);
+        CHECK(mini.p[2].y == 479 && mini.p[3].y == 0);
+        panel.n = 3;
+        panel.p[0].x = 25;
+        panel.p[1].x = 400;
+        panel.p[2].x = 799;
+        const aa::TouchEventOut small = evo::toCanvas(panel, 800, 480, 800, 480, 25);
+        CHECK(small.n == 3 && small.p[0].x == 0 && small.p[1].x == 375 && small.p[2].x == 749);
+        panel.n = 4;  // the 1080p cable canvas: 60 columns each side of 1920
+        panel.p[0].x = 40;
+        panel.p[1].x = 700;
+        panel.p[2].x = 1279;
+        const aa::TouchEventOut hdMini = evo::toCanvas(panel, 1280, 480, 1920, 720, 60);
+        CHECK(hdMini.n == 4 && hdMini.p[0].x == 0 && hdMini.p[1].x == 990 && hdMini.p[2].x == 1799);
+    }
     {  // An F45 (software 202402191339), frames from its log: 1 ms after a press, a message without touch data as
        // iDrive reads it (byte 2 of record 1's data, byte 0 of record 2's), which leaves iDrive's fingers as they
        // were. Read as a touch frame it had no finger: the finger was lifted at once, and every swipe reached the

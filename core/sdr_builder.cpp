@@ -97,7 +97,7 @@ bool rewriteChannel(Bytes& sdr, uint8_t channel, Edit edit, bool& changed) {
 }
 
 // The video config of the main display: both densities set, and the UI config written last, its insets replaced.
-bool tuneVideoConfig(const pb::Field& config, Bytes& out, const Canvas& canvas) {
+bool tuneVideoConfig(const pb::Field& config, Bytes& out, const Canvas& canvas, uint32_t sideInset) {
     Bytes ui;
     Bytes body;
     const bool ok = pb::rewriteMessage(config.data, config.size, body, [&](const pb::Field& field, Bytes& to) -> bool {
@@ -121,8 +121,8 @@ bool tuneVideoConfig(const pb::Field& config, Bytes& out, const Canvas& canvas) 
     Bytes insets;
     pb::appendUint(insets, 1, 0);
     pb::appendUint(insets, 2, canvas.height - canvas.shownHeight);
-    pb::appendUint(insets, 3, 0);
-    pb::appendUint(insets, 4, 0);
+    pb::appendUint(insets, 3, sideInset);
+    pb::appendUint(insets, 4, sideInset);
     Bytes rebuilt;
     pb::appendMessage(rebuilt, kInsetsField, insets);
     // The template's other UI settings stay, after the insets.
@@ -269,6 +269,15 @@ const CarSeries* findCarSeries(const std::string& code) {
     return nullptr;
 }
 
+bool carIsMini(const char* vehicleFile, const char* carFile) {
+    SdrIdentity id;
+    if (vehicleFile && id.loadVehicleFile(vehicleFile) && id.carMake == "MINI") {
+        return true;
+    }
+    SdrIdentity own;
+    return carFile && own.loadVehicleFile(carFile) && own.carMake == "MINI";
+}
+
 bool validCarModel(const std::string& s) {
     if (s.empty() || s.size() > kMaxCarModel) {
         return false;
@@ -356,20 +365,20 @@ std::vector<uint8_t> buildServiceDiscovery(const uint8_t* base, size_t baseLen, 
     return ok ? out : Bytes(base, base + baseLen);
 }
 
-bool tuneMainDisplay(std::vector<uint8_t>& sdr, const Canvas& canvas) {
+bool tuneMainDisplay(std::vector<uint8_t>& sdr, const Canvas& canvas, uint32_t sideInset) {
     bool changed = false;
     const bool ok = rewriteChannel(
         sdr, channel::kVideo,
         [&](const pb::Field& field, Bytes& to) -> bool {
             return pb::isMessage(field, kMediaSinkField) &&
                    rewriteInner(field, to, [&](const pb::Field& sink, Bytes& into) -> bool {
-                       return pb::isMessage(sink, kVideoConfigField) && tuneVideoConfig(sink, into, canvas);
+                       return pb::isMessage(sink, kVideoConfigField) && tuneVideoConfig(sink, into, canvas, sideInset);
                    });
         },
         changed);
     if (ok && changed) {
-        printf("[SDR] main VideoConfig: %ux%u dpi=%u insets=(0,%u,0,0)\n", canvas.width, canvas.height, canvas.density,
-               canvas.height - canvas.shownHeight);
+        printf("[SDR] main VideoConfig: %ux%u dpi=%u insets=(0,%u,%u,%u)\n", canvas.width, canvas.height,
+               canvas.density, canvas.height - canvas.shownHeight, sideInset, sideInset);
     }
     return ok && changed;
 }
@@ -501,7 +510,7 @@ void setDiscoveryTrim(DiscoveryTrim trim) {
 }
 
 std::vector<uint8_t> buildCarServiceDiscovery(const uint8_t* base, size_t baseLen, const char* vehicleFile,
-                                              bool wifiAudio, const Canvas& canvas) {
+                                              bool wifiAudio, const Canvas& canvas, const char* carFile) {
     SdrIdentity identity;
     if (vehicleFile) {
         identity.loadVehicleFile(vehicleFile);
@@ -509,7 +518,17 @@ std::vector<uint8_t> buildCarServiceDiscovery(const uint8_t* base, size_t baseLe
     std::vector<uint8_t> sdr = buildServiceDiscovery(base, baseLen, identity);
     printf("[SDR] ServiceDiscovery identity: %s %s %s\n", identity.carMake.c_str(), identity.carModel.c_str(),
            identity.carYear.c_str());
-    tuneMainDisplay(sdr, canvas);
+    bool mini = identity.carMake == "MINI";
+    if (!mini && carFile) {
+        SdrIdentity own;
+        mini = own.loadVehicleFile(carFile) && own.carMake == "MINI";
+    }
+    const uint32_t sideInset = roundScreenSide(mini, canvas.width);
+    if (mini) {
+        printf("[SDR] MINI round screen: %u columns kept clear on each side of the %u-wide picture\n", sideInset,
+               canvas.width);
+    }
+    tuneMainDisplay(sdr, canvas, sideInset);
     declareTouchscreen(sdr, canvas);
     describeCar(sdr, identity);
     if (wifiAudio) {

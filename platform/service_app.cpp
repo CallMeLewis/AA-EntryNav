@@ -14,6 +14,7 @@
 #include "evo_spp_snapshot.hpp"
 #include "evo_touch.hpp"
 #include "evo_trial_wireless.hpp"
+#include "sdr_builder.hpp"
 #include "service_contract.hpp"
 #include "tmp_file.hpp"
 #include "usb_link.hpp"
@@ -27,6 +28,7 @@ ServiceApp::ServiceApp(uint16_t p, bool v, volatile sig_atomic_t* quit)
       panelHeight(aa::kPanelHeight),
       shownWidth(aa::kPanelWidth),
       shownHeight(aa::kPanelHeight),
+      hiddenSide(0),
       port(p),
       videoEnabled(v),
       stopping(false),
@@ -243,7 +245,8 @@ void ServiceApp::codec(const uint8_t* data, size_t len, void* user) {
 
 void ServiceApp::touchEvent(const aa::TouchEventOut& ev, void* user) {
     ServiceApp* a = static_cast<ServiceApp*>(user);
-    a->session.postTouchEvent(toCanvas(ev, a->panelWidth, a->panelHeight, a->shownWidth, a->shownHeight));
+    a->session.postTouchEvent(
+        toCanvas(ev, a->panelWidth, a->panelHeight, a->shownWidth, a->shownHeight, a->hiddenSide));
 }
 
 // Volume key (knob or steering wheel). With the pill working, the level message that follows shows it.
@@ -739,6 +742,7 @@ bool ServiceApp::startSession(int fd, void* user, bool cable) {
     // The phone is told the canvas the decoder took; touches follow it.
     a->shownWidth = config.shownWidth;
     a->shownHeight = config.shownHeight;
+    a->hiddenSide = aa::roundScreenSide(aa::carIsMini(contract::kVehicle, contract::kCarFile), config.width);
     a->session.setCanvas(config.canvas);
     pthread_mutex_lock(&a->mu);
     if (!videoOk) {

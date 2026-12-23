@@ -23,6 +23,12 @@ fills its height at the same scale. A phone on Wi-Fi is never asked for more tha
 1920x1080 on the car's Wi-Fi hung up, so a screen wider than 1280 gets 1280x720 stretched to it. On any other screen
 the compatibility check stops with `video (screen WxH not supported)`.
 
+On a **MINI** the round surround hides the sides of the screen. The car's series names it as a MINI (the series the
+iDrive app reads from the car's coding, or `series=` in the `vehicle` file), and the service asks the phone to keep
+its buttons and text clear of 40 columns on each side of a 1280-wide picture: 25 on 800, 60 on 1920. Touch moves
+to match. The picture itself is unchanged. The service log says `MINI round screen: N columns kept clear on each
+side of the W-wide picture`.
+
 ## Cars tried so far
 
 The **reference car** is the one AA-EntryNav is developed and tried on.

@@ -139,7 +139,8 @@ public:
     EvoVideoConfig videoConfig;        // set by main(); falls back to 720p if the decoder refuses 1080p (under videoMu)
     uint32_t panelWidth, panelHeight;  // the car's screen, read by main() before any thread starts
     // The part of the phone's canvas on the panel for the current session: touches are scaled to it (toCanvas).
-    std::atomic<uint32_t> shownWidth, shownHeight;
+    // hiddenSide: columns of the canvas hidden on each side by the MINI's round surround (canvas.hpp).
+    std::atomic<uint32_t> shownWidth, shownHeight, hiddenSide;
     uint16_t port;
     bool videoEnabled;
 

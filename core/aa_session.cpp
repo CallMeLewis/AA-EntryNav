@@ -78,6 +78,7 @@ AASession::AASession()
       running_(false),
       thread_(0),
       vehicleFile_(nullptr),
+      carFile_(nullptr),
       canvas_(canvasFor(false)),
       ackWhenPlayed_(false),
       playedForceMs_(kPlayedForceMs),

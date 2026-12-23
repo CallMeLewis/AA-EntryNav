@@ -7,6 +7,13 @@ Each version links to the commit or tag its archive was built from.
 
 ## [Unreleased]
 
+### Added
+
+- **MINI round screens keep Android Auto's buttons in view.** The MINI's round surround hides the sides of the screen.
+  The service now asks the phone to keep its buttons and text clear of 40 columns on each side of a 1280-wide picture
+  (25 at 800, 60 at 1920), and moves touches to match. The car's series tells it the car is a MINI, so nothing needs
+  setting. The picture itself is unchanged.
+
 ## [0.1.9] - 2026-12-11
 
 <!-- Flare Drive:

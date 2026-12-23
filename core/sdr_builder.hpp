@@ -43,6 +43,9 @@ struct CarSeries {
 };
 // The series with this code, exactly as iDrive writes it ("F20", "RR31"); null for any other.
 const CarSeries* findCarSeries(const std::string& code);
+// True when the vehicle file or the car's own details file (contract::kCarFile, written by the iDrive app from the
+// car's coding) names a MINI series. Null or unreadable files say no.
+bool carIsMini(const char* vehicleFile, const char* carFile);
 bool validCarYear(const std::string& s);
 // Accepted id: a UUID as /proc/sys/kernel/random/uuid prints it, 8-4-4-4-12 lowercase hex digits.
 bool validVehicleId(const std::string& s);
@@ -50,9 +53,9 @@ bool validVehicleId(const std::string& s);
 // The steps of buildCarServiceDiscovery, in its order; each prints what it changed.
 // The identity strings replaced, at the top level and in the head unit info (field 17); everything else untouched.
 std::vector<uint8_t> buildServiceDiscovery(const uint8_t* base, size_t baseLen, const SdrIdentity& id);
-// Main display (channel 6): the canvas's resolution and density, and a bottom inset that keeps the phone's UI in the
-// rows the panel shows.
-bool tuneMainDisplay(std::vector<uint8_t>& sdr, const Canvas& canvas);
+// Main display (channel 6): the canvas's resolution and density, a bottom inset that keeps the phone's UI in the rows
+// the panel shows, and side insets (roundScreenSide) that keep it clear of the MINI's round surround.
+bool tuneMainDisplay(std::vector<uint8_t>& sdr, const Canvas& canvas, uint32_t sideInset = 0);
 // The touchscreen (channel 7) as large as the canvas.
 bool declareTouchscreen(std::vector<uint8_t>& sdr, const Canvas& canvas);
 // The driver's side (top-level field 6) and the car's one fuel with no EV connector (the sensor service's fields 3
@@ -77,9 +80,11 @@ void setDiscoveryTrim(DiscoveryTrim trim);
 // stereo; guidance on channel 8, 16 kHz mono first) and neither removeMediaChannel nor retypeGuidanceSink runs.
 // The car's Bluetooth address is never in it: told it, Android Auto takes the phone's Bluetooth over (pairing
 // waited for a code from the car, reconnection never finished; reference car, 14 November 2026). canvas: the picture
-// the phone draws (core/canvas.hpp).
+// the phone draws (core/canvas.hpp). carFile: the car's own details written by the iDrive app (contract::kCarFile);
+// when it names a MINI series the phone's UI is kept clear of the round surround. Null keeps the reference car.
 std::vector<uint8_t> buildCarServiceDiscovery(const uint8_t* base, size_t baseLen, const char* vehicleFile,
-                                              bool wifiAudio = false, const Canvas& canvas = canvasFor(false));
+                                              bool wifiAudio = false, const Canvas& canvas = canvasFor(false),
+                                              const char* carFile = nullptr);
 
 }  // namespace aa
 

@@ -76,7 +76,7 @@ bool service(const std::vector<uint8_t>& sdr, uint64_t channel, const uint8_t*& 
 
 // What the phone reads of the main display and the touchscreen.
 struct Display {
-    uint64_t resolution, density, realDensity, bottomInset, touchWidth, touchHeight;
+    uint64_t resolution, density, realDensity, bottomInset, leftInset, rightInset, touchWidth, touchHeight;
 };
 bool display(const std::vector<uint8_t>& sdr, Display& d) {
     const uint8_t *video, *sink, *config, *ui, *insets, *input, *source, *touch;
@@ -85,7 +85,9 @@ bool display(const std::vector<uint8_t>& sdr, Display& d) {
            sub(sink, sinkN, 4, config, configN) && aa::pb::findVarint(config, configN, 1, d.resolution) &&
            aa::pb::findVarint(config, configN, 5, d.density) && aa::pb::findVarint(config, configN, 9, d.realDensity) &&
            sub(config, configN, 11, ui, uiN) && sub(ui, uiN, 1, insets, insetsN) &&
-           aa::pb::findVarint(insets, insetsN, 2, d.bottomInset) && service(sdr, 7, input, inputN) &&
+           aa::pb::findVarint(insets, insetsN, 2, d.bottomInset) &&
+           aa::pb::findVarint(insets, insetsN, 3, d.leftInset) &&
+           aa::pb::findVarint(insets, insetsN, 4, d.rightInset) && service(sdr, 7, input, inputN) &&
            sub(input, inputN, 4, source, sourceN) && sub(source, sourceN, 2, touch, touchN) &&
            aa::pb::findVarint(touch, touchN, 1, d.touchWidth) && aa::pb::findVarint(touch, touchN, 2, d.touchHeight);
 }
@@ -102,12 +104,12 @@ bool hdMatches() {
         return false;
     }
     if (sd.resolution != 2 || sd.density != 140 || sd.realDensity != 140 || sd.bottomInset != 240 ||
-        sd.touchWidth != 1280 || sd.touchHeight != 720) {
+        sd.leftInset != 0 || sd.rightInset != 0 || sd.touchWidth != 1280 || sd.touchHeight != 720) {
         printf("FAIL 720p golden read back wrongly\n");
         return false;
     }
     if (hdd.resolution != 3 || hdd.density != 210 || hdd.realDensity != 210 || hdd.bottomInset != 360 ||
-        hdd.touchWidth != 1920 || hdd.touchHeight != 1080) {
+        hdd.leftInset != 0 || hdd.rightInset != 0 || hdd.touchWidth != 1920 || hdd.touchHeight != 1080) {
         printf("FAIL 1080p: resolution %u, density %u/%u, inset %u, touchscreen %ux%u\n",
                static_cast<unsigned>(hdd.resolution), static_cast<unsigned>(hdd.density),
                static_cast<unsigned>(hdd.realDensity), static_cast<unsigned>(hdd.bottomInset),
@@ -176,12 +178,73 @@ bool smallScreens() {
     return true;
 }
 
+// A MINI's round screen: 40 columns each side of a 1280-wide picture, 25 on 800, 60 on 1920 (hd). The series in the
+// vehicle file or in the car's own details file selects it; any other car keeps zero side insets.
+bool miniRoundScreen() {
+    char miniFile[96], bmwFile[96], carFile[96];
+    snprintf(miniFile, sizeof(miniFile), "/tmp/entry-sdr-mini-%d", int(getpid()));
+    snprintf(bmwFile, sizeof(bmwFile), "/tmp/entry-sdr-bmw-%d", int(getpid()));
+    snprintf(carFile, sizeof(carFile), "/tmp/entry-sdr-car-%d", int(getpid()));
+    FILE* f = fopen(miniFile, "w");
+    if (!f) {
+        return false;
+    }
+    fputs("series=F54\n", f);
+    fclose(f);
+    f = fopen(bmwFile, "w");
+    if (!f) {
+        return false;
+    }
+    fputs("series=F20\n", f);
+    fclose(f);
+    f = fopen(carFile, "w");
+    if (!f) {
+        return false;
+    }
+    fputs("series=F56\nside=left\n", f);
+    fclose(f);
+    bool ok = aa::roundScreenSide(true, 1280) == 40 && aa::roundScreenSide(true, 800) == 25 &&
+              aa::roundScreenSide(true, 1920) == 60 && aa::roundScreenSide(false, 1280) == 0 &&
+              aa::carIsMini(miniFile, nullptr) && !aa::carIsMini(bmwFile, nullptr) && aa::carIsMini(nullptr, carFile) &&
+              !aa::carIsMini(nullptr, nullptr);
+    aa::Canvas small;
+    aa::canvasFor(800, 480, false, small);
+    struct Case {
+        const char* vehicle;
+        const char* car;
+        aa::Canvas canvas;
+        uint64_t side;
+    };
+    const Case cases[] = {
+        {miniFile, nullptr, aa::canvasFor(false), 40}, {miniFile, nullptr, small, 25},
+        {miniFile, nullptr, aa::canvasFor(true), 60},  {bmwFile, nullptr, aa::canvasFor(false), 0},
+        {nullptr, carFile, aa::canvasFor(false), 40},
+    };
+    for (unsigned i = 0; ok && i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        Display d;
+        ok = display(aa::buildCarServiceDiscovery(kDhuSdpProtobuf, kDhuSdpProtobufLen, cases[i].vehicle, false,
+                                                  cases[i].canvas, cases[i].car),
+                     d) &&
+             d.leftInset == cases[i].side && d.rightInset == cases[i].side &&
+             d.bottomInset == cases[i].canvas.height - cases[i].canvas.shownHeight;
+        if (!ok) {
+            printf("FAIL MINI round screen case %u: side %u, expected %u\n", i, static_cast<unsigned>(d.leftInset),
+                   static_cast<unsigned>(cases[i].side));
+        }
+    }
+    unlink(miniFile);
+    unlink(bmwFile);
+    unlink(carFile);
+    return ok;
+}
+
 }  // namespace
 
 int main() {
     // With the car GPS (LOCATION, NIGHT_MODE, DRIVING_STATUS) and without it.
     if (!matches(true, kSdrG20WithCarGps, sizeof(kSdrG20WithCarGps)) ||
-        !matches(false, kSdrG20WithoutCarGps, sizeof(kSdrG20WithoutCarGps)) || !hdMatches() || !smallScreens()) {
+        !matches(false, kSdrG20WithoutCarGps, sizeof(kSdrG20WithoutCarGps)) || !hdMatches() || !smallScreens() ||
+        !miniRoundScreen()) {
         return 1;
     }
     printf(

@@ -28,6 +28,14 @@ struct Canvas {
     uint32_t density;
 };
 
+// On a MINI the round screen surround hides about 40 of a 1280-wide picture's columns on each side, and the same share
+// of a narrower or wider canvas: 25 on 800, 60 on 1920. The phone is told to keep its UI outside those columns, and
+// touches are moved to match. 0 on any other car.
+const uint32_t kMiniSurroundAt1280 = 40;
+inline uint32_t roundScreenSide(bool mini, uint32_t canvasWidth) {
+    return mini ? (kMiniSurroundAt1280 * canvasWidth + 640) / 1280 : 0;
+}
+
 const uint32_t kWidestCanvas = 1920;
 // The widest canvas a phone on the car's Wi-Fi is asked for. On the reference car's 2.4 GHz hotspot, a phone asked for
 // 1920x1080 set the session up, never started the picture and hung up within seconds; 1280x720 works. A screen wider
