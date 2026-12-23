@@ -97,6 +97,9 @@ public:
     // The file holding the car's model and year (SdrIdentity::loadVehicleFile), read at each service discovery; kept
     // as given, so it must outlive the session. None by default: the reference car.
     void setVehicleFile(const char* path) { vehicleFile_ = path; }
+    // The car's own details written by the iDrive app (SdrIdentity::loadVehicleFile; contract::kCarFile): its series
+    // tells the service whether the car is a MINI with a round surround. Kept as given; none by default.
+    void setCarFile(const char* path) { carFile_ = path; }
     // The picture the phone draws (core/canvas.hpp), and the pixels touches are then expected in. The reference
     // screen's standard canvas by default. Set before start(): it goes into the service discovery.
     void setCanvas(const Canvas& canvas) { canvas_ = canvas; }
@@ -200,6 +203,7 @@ private:
     Callback<TrackCallback> track_;
     TrackInfo lastTrack_;  // session thread only: the texts last handed to track_
     const char* vehicleFile_;
+    const char* carFile_;
     Canvas canvas_;
     bool ackWhenPlayed_;
     uint64_t playedForceMs_;

@@ -210,6 +210,8 @@ int main(int argc, char** argv) {
     evo::ServiceApp app(kAaPort, video, &quit);
     app.session.setTouchForwarding(input == evo::INPUT_FORWARD);
     app.session.setVehicleFile(evo::contract::kVehicle);  // the car's model and year, written at installation
+    // The car's own details from the iDrive app: its series recognises a MINI's round surround.
+    app.session.setCarFile(evo::contract::kCarFile);
     // The picture fits the car's screen (core/canvas.hpp). Unreadable or with no canvas to fit it, the reference
     // car's 1280x480 stays, and the picture's own check refuses a screen of another size (EvoVideo::init).
     if (video) {
@@ -345,7 +347,7 @@ int main(int argc, char** argv) {
             ELOG("Main", "touchscreen unavailable for this run");
         }
         ELOG("Main",
-             "volume: pill over AA from the first level received (before that: picture dimmed %u ms); driving mode "
+             "volume: pill over AA with each level received (picture dimmed %u ms only without the pill); driving mode "
              "display: picture aside %u ms; NAV/MEDIA/COM = AA apps, MENU/MAP/OPTION = iDrive",
              evo::kVolumePeekMs, evo::kDriveModeShowMs);
         if (video && !app.pill.start(evo::kPillSurfaceId, app.videoConfig.layerId, app.videoConfig.displayWidth,

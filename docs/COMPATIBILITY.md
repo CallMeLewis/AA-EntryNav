@@ -17,11 +17,19 @@ The service reads the screen's size when it starts and asks the phone for a pict
 | 800x400 | 800x480, top 400 rows shown as they are | 1280x720, top 640 rows scaled down |
 | 1440x540 | 1280x720, top 480 rows stretched to the screen | 1920x1080, top 720 rows scaled down |
 
-The phone draws nothing in the rows the screen doesn't show. Only the 1280x480 screen has been tried in a car. Other
+The phone draws nothing in the rows the screen doesn't show. A 800x480 screen is told its pixels are slightly wider
+than tall (1.0875:1), because the 6.5" panel is wider than its pixel count, so round icons and maps keep their true
+shape. Only the 1280x480 screen has been tried in a car. Other
 sizes work if one of Android Auto's three pictures (800x480, 1280x720, 1920x1080) is at least as wide as the screen and
 fills its height at the same scale. A phone on Wi-Fi is never asked for more than 1280x720, because phones asked for
 1920x1080 on the car's Wi-Fi hung up, so a screen wider than 1280 gets 1280x720 stretched to it. On any other screen
 the compatibility check stops with `video (screen WxH not supported)`.
+
+On a **MINI** the round surround hides the sides of the screen. The car's series names it as a MINI (the series the
+iDrive app reads from the car's coding, or `series=` in the `vehicle` file), and the service asks the phone to keep
+its buttons and text clear of 40 columns on each side of a 1280-wide picture: 25 on 800, 60 on 1920. Touch moves
+to match. The picture itself is unchanged. The service log says `MINI round screen: N columns kept clear on each
+side of the W-wide picture`.
 
 ## Cars tried so far
 

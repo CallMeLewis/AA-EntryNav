@@ -7,6 +7,23 @@ Each version links to the commit or tag its archive was built from.
 
 ## [Unreleased]
 
+### Added
+
+- **MINI round screens keep Android Auto's buttons in view.** The MINI's round surround hides the sides of the screen.
+  The service now asks the phone to keep its buttons and text clear of 40 columns on each side of a 1280-wide picture
+  (25 at 800, 60 at 1920), and moves touches to match. The car's series tells it the car is a MINI, so nothing needs
+  setting. The picture itself is unchanged.
+
+### Fixed
+
+- **No grey veil when turning the volume at the start.** On iDrive software of 2018, the car reports no music volume
+  until a media source plays. A volume key before that dimmed Android Auto for 2.5 s, but iDrive opened no volume bar
+  either, so the driver saw only a grey veil. The volume pill now waits for the car's first level, and the picture dims
+  only when the pill cannot show the car's levels.
+- **800x480 screens draw buttons and maps at their true shape.** The 6.5" 800x480 panel is wider than its pixel count,
+  so Android Auto squeezed round icons and maps a little. The phone is now told the panel's real shape, which covers
+  MINI screens of this size too. The picture is not stretched.
+
 ## [0.1.9] - 2026-12-11
 
 <!-- Flare Drive:
